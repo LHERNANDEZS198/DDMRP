@@ -136,6 +136,7 @@ REGLAS = [
     dict(clave="pipeline_cada_dias", titulo="Corrida automática: cada cuántos días", ayuda="1 = todos los días, 2 = un día por medio, 7 = una vez por semana. Cuenta desde la última vez que corrió sola.", opciones=None, min=1, max=30, entero=True),
     dict(clave="retener_dias", titulo="Dias de historial que se conservan", ayuda="Para la vista de cambios en un periodo: se guarda la ultima corrida de cada dia. 7 a 730.", opciones=None, min=7, max=730, entero=True),
     dict(clave="mult_cota_max_promo", titulo="Multiplicador de cota maxima en promocion", ayuda="Hoja Modelo AZ.", opciones=None),
+    dict(clave="tope_cota_max_promo", titulo="Tope de la cota maxima en promocion", ayuda="Hoja Modelo AZ: la cota maxima ajustada (cota x multiplicador) no pasa de este valor. 2 = 200 %. 0 = sin tope.", opciones=None),
     dict(clave="mult_cota_min_promo", titulo="Multiplicador de cota minima en promocion", ayuda="Hoja Modelo BA.", opciones=None),
     dict(clave="adu_bajo_min", titulo="ADU bajo: desde", ayuda="Entre desde y hasta, ZRB = 0.", opciones=None),
     dict(clave="adu_bajo_max", titulo="ADU bajo: hasta", ayuda="Entre desde y hasta, ZRB = 0.", opciones=None),

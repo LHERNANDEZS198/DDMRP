@@ -32,6 +32,7 @@ PARAMS = [
     ("meses_adu", "Últimos meses que entran al ADU (informativo: define el rango de la fórmula)", 4),
     ("pron_calculado", "Forecast: 1 = calculado del historial (Excel BI..CB) · 0 = valor estático del maestro de pronósticos", 1),
     ("pron_divisor", "Forecast calculado: pronóstico = TOY aj + (TOG aj − TOY aj) / este número (Excel de ejemplo: 3)", 3),
+    ("tope_cota_max_promo", "Tope de la cota máxima ajustada en promoción (AZ): 2 = 200 %, 0 = sin tope", 2),
 ]
 PR = {k: f"Parametros!$B${i + 2}" for i, (k, _, _) in enumerate(PARAMS)}
 TRAMO0 = len(PARAMS) + 5   # primera fila de tramos en Parametros (1 encabezado + params + vacia + titulo + encabezado)
@@ -164,6 +165,7 @@ def construir(filas: list[dict], meses: list[str], params: dict, factores: list[
 
     idx = {c[0]: i + 1 for i, c in enumerate(cols)}
     C = lambda key, r: f"{L(idx[key])}{r}"
+    AZ = lambda r: f"IF({PR['tope_cota_max_promo']}>0,MIN({C('cmax', r)}*{C('mmax', r)},{PR['tope_cota_max_promo']}),{C('cmax', r)}*{C('mmax', r)})"   # AZ del Excel con tope
     R0 = 3                                   # primera fila de datos (fila 1 = titulos, fila 2 = descripcion)
     hist = lambda r: f"{C('v0', r)}:{C(f'v{n - 1}', r)}"
     ult = lambda r: f"{C(f'v{n - k}', r)}:{C(f'v{n - 1}', r)}"
@@ -181,7 +183,7 @@ def construir(filas: list[dict], meses: list[str], params: dict, factores: list[
         "f_toy": lambda r: f"={C('f_tor', r)}+{C('f_za', r)}",
         "f_zv": lambda r: f"=IF(OR({C('bk', r)}=0,{C('f_toy', r)}=0),0,MAX(ROUNDUP({C('frec', r)}*{C('bk', r)}/30,0),{C('ud', r)},{C('f_zrb', r)}))",
         "f_tog": lambda r: f"={C('f_toy', r)}+{C('f_zv', r)}",
-        "f_bw": lambda r: f"=IF({C('pe', r)}=1,ROUNDUP({C('f_tog', r)}*{C('cmax', r)}*{C('mmax', r)}+{C('f_tor', r)}+{C('f_za', r)},0),{C('f_toy', r)})",
+        "f_bw": lambda r: f"=IF({C('pe', r)}=1,ROUNDUP({C('f_tog', r)}*{AZ(r)}+{C('f_tor', r)}+{C('f_za', r)},0),{C('f_toy', r)})",
         "f_bx": lambda r: f"=IF({C('pe', r)}=1,ROUNDUP({C('f_bw', r)}+{C('f_zv', r)}+{C('f_tog', r)}*{C('cmin', r)}*{C('mmin', r)},0),{C('f_tog', r)})",
         "f_bz": lambda r: f"=ROUND(({C('f_bx', r)}-{C('f_bw', r)})/{p['pron_divisor']}+{C('f_bw', r)},0)",
         "pfc": lambda r: f"=IF({p['pron_calculado']}=1,{C('f_bz', r)},{C('pron', r)})",
@@ -202,7 +204,7 @@ def construir(filas: list[dict], meses: list[str], params: dict, factores: list[
         "tog": lambda r: f"={C('toy', r)}+{C('zv', r)}",
         "pe": lambda r: f"=IF(AND({C('promo', r)}<>0,OR(LEFT({C('bod', r)},2)=\"TC\",LEFT({C('bod', r)},2)=\"DM\")),0,{C('promo', r)})",
         "toyaj": lambda r: (f"=IF(AND(AND({C('w', r)}>={p['adu_bajo_min']},{C('w', r)}<={p['adu_bajo_max']}),{C('pe', r)}=0),{C('toy', r)},"
-                            f"IF({C('pe', r)}=1,ROUNDUP({C('tog', r)}*{C('cmax', r)}*{C('mmax', r)}+{C('tor', r)}+{C('za', r)},0),"
+                            f"IF({C('pe', r)}=1,ROUNDUP({C('tog', r)}*{AZ(r)}+{C('tor', r)}+{C('za', r)},0),"
                             f"ROUNDUP({C('tog', r)}*{C('cmax', r)}+{C('tor', r)}+{C('za', r)},0)))"),
         "togaj": lambda r: (f"=IF(AND(AND({C('w', r)}>={p['adu_bajo_min']},{C('w', r)}<={p['adu_bajo_max']}),{C('pe', r)}=0),{C('tog', r)},"
                             f"IF(OR({C('pe', r)}=1,AND({C('pe', r)}=2,LEFT({C('bod', r)},2)=\"GN\")),"

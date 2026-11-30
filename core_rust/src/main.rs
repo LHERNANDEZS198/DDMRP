@@ -256,6 +256,7 @@ fn leer_parametros(client: &mut Client, empresa: &str) -> Result<Parametros> {
         match r.get::<_, String>(0).as_str() {
             "mult_cota_max_promo" => p.mult_cota_max_promo = v,
             "mult_cota_min_promo" => p.mult_cota_min_promo = v,
+            "tope_cota_max_promo" => p.tope_cota_max_promo = v,
             "adu_bajo_min" => p.adu_bajo_min = v,
             "adu_bajo_max" => p.adu_bajo_max = v,
             "regla_disparo" => p.regla_disparo = v as u8,

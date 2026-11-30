@@ -75,6 +75,7 @@ pub fn factor(tramos: &[Tramo], x: f64) -> f64 {
 pub struct Parametros {
     pub mult_cota_max_promo: f64, // AZ = cota max x 1.2
     pub mult_cota_min_promo: f64, // BA = cota min x 1.1
+    pub tope_cota_max_promo: f64, // AZ no pasa de esto (Excel de Felipe: 200% = 2.0); 0 = sin tope. BA no lleva tope: 200%-(200%-AY*1.7) = AY*1.7
     pub adu_bajo_min: f64,        // ADU entre min y max => ZRB = 0
     pub adu_bajo_max: f64,
     // --- reglas de pedido (editables en la pantalla "Reglas") ---
@@ -104,7 +105,7 @@ pub struct Parametros {
 impl Default for Parametros {
     fn default() -> Self {
         Parametros {
-            mult_cota_max_promo: 1.2, mult_cota_min_promo: 1.1, adu_bajo_min: 1.0, adu_bajo_max: 4.0,
+            mult_cota_max_promo: 1.2, mult_cota_min_promo: 1.1, tope_cota_max_promo: 2.0, adu_bajo_min: 1.0, adu_bajo_max: 4.0,
             regla_disparo: 1, regla_objetivo: 1, regla_redondeo: 1,
             sumar_vectorizacion: true, vect_en_adu: true, incluir_transito: true, restar_demanda_calificada: true, cantidad_minima: 0.0,
             meses_historia: 7, meses_adu: 4, pron_meses_minimos: 3, pron_calculado: true, vect_piso_pron: false, promo_en_pron: true, arranque: false, arranque_prefijos: vec!["SV".to_string()], arranque_lab: 19.0, arranque_u: 2.0, arranque_u_promo: 3.0, pron_divisor: 3.0,
@@ -277,13 +278,18 @@ fn adu_y_variabilidad_piso(ventas: &[f64], piso: f64) -> (f64, f64) {
 impl Entrada {
     /// Multiplicador de la cota maxima en promocion: 1 + % propio de la referencia; sin dato, el multiplicador global.
     pub fn mult_max(&self, p: &Parametros) -> f64 { if self.aum_cota_max >= 0.0 { 1.0 + self.aum_cota_max } else { p.mult_cota_max_promo } }
+    /// AZ del Excel: cota maxima ajustada en promocion = SI(AX*mult > tope; tope; AX*mult)
+    pub fn az(&self, p: &Parametros) -> f64 {
+        let a = self.cota_max * self.mult_max(p);
+        if p.tope_cota_max_promo > 0.0 { a.min(p.tope_cota_max_promo) } else { a }
+    }
     pub fn mult_min(&self, p: &Parametros) -> f64 { if self.aum_cota_min >= 0.0 { 1.0 + self.aum_cota_min } else { p.mult_cota_min_promo } }
 }
 
 pub fn pronostico_calculado(bk: f64, bm: f64, e: &Entrada, promo: i16, f: &Factores, p: &Parametros) -> f64 {
     let z = zonas(bk, bm, e.lead_time, e.frecuencia, e.unidad_despacho, f, p);
     let (bw, bx) = if promo == 1 {
-        let bw = roundup(z.tog * (e.cota_max * e.mult_max(p)) + z.tor + z.za);
+        let bw = roundup(z.tog * e.az(p) + z.tor + z.za);
         (bw, roundup(bw + z.zv + z.tog * (e.cota_min * e.mult_min(p))))
     } else {
         (z.toy, z.tog)
@@ -327,7 +333,7 @@ pub fn calcular(e: &Entrada, f: &Factores, p: &Parametros) -> Resultado {
 
     let adu_bajo = w >= p.adu_bajo_min && w <= p.adu_bajo_max;
 
-    let az = e.cota_max * e.mult_max(p);
+    let az = e.az(p);
     let ba = e.cota_min * e.mult_min(p);
     let toy_aj = if adu_bajo && promo == 0 {
         z.toy
@@ -570,6 +576,11 @@ mod tests {
         e.aum_cota_max = 1.0; e.aum_cota_min = 0.7;
         assert!((e.mult_max(&p) - 2.0).abs() < 1e-9 && (e.mult_min(&p) - 1.7).abs() < 1e-9);
         assert!((e.cota_max * e.mult_max(&p) - 1.0).abs() < 1e-9); // 50% x 2 = 100% (AZ del Excel)
+        assert!((e.az(&p) - 1.0).abs() < 1e-9);
+        e.cota_max = 1.2;                                           // 120% x 2 = 240% -> tope 200%
+        assert!((e.az(&p) - 2.0).abs() < 1e-9);
+        let mut p0 = p.clone(); p0.tope_cota_max_promo = 0.0;        // 0 = sin tope
+        assert!((e.az(&p0) - 2.4).abs() < 1e-9);
     }
 
     #[test]
