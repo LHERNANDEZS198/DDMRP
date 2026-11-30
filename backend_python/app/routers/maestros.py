@@ -98,7 +98,7 @@ MAESTROS = {
         label="Reserva del CEDI: % del inventario que se guarda por item (no se despacha)", tabla="ddmrp.reserva_cedi",
         llave=["empresa", "producto_id"], editable={"porcentaje": "num"}, bodega=None, producto="producto_id", global_=True, fraccion=True, empresa_obligatoria=True, reemplazo_por_empresa=True),
     "promocion": dict(
-        label="Promociones (indicativo 0/1/2 y % de aumento de cotas por referencia)", tabla="ddmrp.promocion",
+        label="Promociones (indicativo 0/1/2 y aumento de cotas por referencia: 0,7 = +70 %)", tabla="ddmrp.promocion",
         llave=["empresa", "producto_id"], editable={"indicativo": "int", "aum_cota_max": "num", "aum_cota_min": "num"},
         bodega=None, producto="producto_id", global_=True),
     "factores": dict(
@@ -170,6 +170,7 @@ AYUDA = {
     "unidad-despacho": "Múltiplo en que se despacha cada referencia (caja o display). Lo sugerido se redondea a este múltiplo (según la regla de redondeo) y también es el mínimo de la zona verde.",
     "reserva-cedi": "Porcentaje del inventario del CEDI que se guarda por item: no se reparte a las tiendas. Solo importa cuando el CEDI no alcanza para todas.",
     "promocion": "Indicativo de promoción por referencia. 0 = sin promoción. 1 = promoción fuerte: las cotas se agrandan (máxima × 1,2 y mínima × 1,1, parámetros del modelo), así el buffer crece y se sugiere más. "
+                 "aum_cota_max y aum_cota_min (opcionales) son el AUMENTO sobre 1, no el multiplicador: 1,0 = cota ×2 (+100 %); 0,7 = cota ×1,7 (+70 %). Si vienen vacías se usan los multiplicadores del modelo (×1,2 y ×1,1). Ojo: si escribes 2 y 1,7 el motor calcula ×3 y ×2,7. "
                  "2 = promoción moderada: se aplican las cotas normales aunque la venta diaria sea baja (la mínima × 1,1 solo en tiendas GN). "
                  "Excepción: la promoción NO aplica en las tiendas de confianza (código de bodega que empieza por TC) ni en los domicilios (DM): ahí el indicativo se ignora (se toma como 0) y el buffer se calcula sin promoción. "
                  "Los prefijos son los dos primeros caracteres del código de bodega: GN Global Nutrition, SV Sol Verde, NS Natures Stores, MN Melonn (tiendas reales); TC tiendas de confianza y DM domicilios (sin promoción).",
@@ -802,6 +803,19 @@ def _importar_(nombre: str, d: dict, filas: list[dict], modo: str, user, omitir:
     cols, filas = _preparar(d, filas, omitir, malas, cond_nxp)
     if not filas:
         raise HTTPException(400, "El archivo no trae filas")
+    avisos: list[str] = []
+    if nombre == "promocion":   # aum_cota_* es el aumento sobre 1 (0,7 = x1,7); 2 y 1,7 del Excel de Felipe se cargaron asi y el motor calculo x3 y x2,7
+        for k in ("aum_cota_max", "aum_cota_min"):
+            altos = []
+            for f in filas:
+                try:
+                    if f.get(k) not in (None, "") and float(f[k]) >= 1.5:
+                        altos.append(f)
+                except (TypeError, ValueError):
+                    pass
+            if altos:
+                avisos.append(f"{k}: {len(altos)} filas con valor >= 1,5 (ej. {altos[0].get('producto_id')} = {altos[0][k]}). "
+                              f"Es el AUMENTO sobre 1, no el multiplicador: la cota x2 se carga como 1,0 y la x1,7 como 0,7. Con {altos[0][k]} la cota queda x{1 + float(altos[0][k]):g}.")
     llave, tabla = d["llave"], d["tabla"]
     defecto = d.get("defecto", {})
     with pg.begin() as c:
@@ -851,7 +865,7 @@ def _importar_(nombre: str, d: dict, filas: list[dict], modo: str, user, omitir:
                   {"t": nombre, "m": "carga_" + modo, "n": f"{len(filas)} filas ({creadas} nuevas)", "u": user["nombre"]})
     return {"ok": True, "modo": modo, "filas": len(filas), "unicas": n_unicas, "repetidas": len(filas) - n_unicas, "creadas": creadas,
             "actualizadas": 0 if reemplazo else existentes, "ignoradas": ignoradas, "condenados_nxp": len(cond_nxp),
-            "omitidas": len(malas), "ejemplos_omitidas": malas[:5]}
+            "omitidas": len(malas), "ejemplos_omitidas": malas[:5], "avisos": avisos}
 
 
 class Carga(BaseModel):

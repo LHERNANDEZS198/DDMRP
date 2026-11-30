@@ -38,7 +38,8 @@ const resumen = (r: any) =>
   `${r.modo === 'reemplazar' ? 'Reemplazado' : 'Cargado'}: ${r.unicas} filas · ${r.creadas} nuevas · ${r.actualizadas} actualizadas` +
   (r.ignoradas ? ` · ${r.ignoradas} ignoradas (no existen)` : '') +
   (r.repetidas ? ` · ${r.repetidas} repetidas en el archivo (misma llave: se usó la última)` : '') +
-  (r.omitidas ? ` · ${r.omitidas} filas omitidas por datos inválidos (ej. ${r.ejemplos_omitidas?.[0] ?? ''})` : '')
+  (r.omitidas ? ` · ${r.omitidas} filas omitidas por datos inválidos (ej. ${r.ejemplos_omitidas?.[0] ?? ''})` : '') +
+  (r.avisos?.length ? ` · ⚠ ${r.avisos.join(' · ')}` : '')
 
 /** `grupo`: 'ddmrp' (maestros de abastecimiento a tiendas) o 'compras' (maestros del area de compras): dos pantallas con la misma tabla. */
 function ConfigTabla({ grupo = 'ddmrp' }: { grupo?: 'ddmrp' | 'compras' }) {
