@@ -547,7 +547,7 @@ def _valor_llave(col: str, v) -> str:
         t = EMPRESA_ALIAS.get(t.lower(), t)
         if not t.isdigit():
             raise ValueError(f"empresa {t!r} no reconocida: usa 05 (Funat) o 21 (Stores)")
-    if isinstance(v, int) and col in ANCHO:
+    if col in ANCHO and (isinstance(v, int) or t.isdigit()):   # numero o texto solo con digitos: Excel/CSV pierden el cero ('47090' -> '047090')
         t = t.zfill(ANCHO[col])
     return t
 
