@@ -49,7 +49,7 @@ MAESTROS = {
     "vectorizacion": dict(
         label="Vectorización; NxP = condenar item en esa tienda", tabla="ddmrp.abast_vectorizacion",
         llave=["empresa", "bodega_id", "producto_id"], editable={"vectorizacion": "num"},
-        bodega="bodega_id", producto="producto_id", nxp=True),   # NxP en vectorizacion = condenado (item x tienda): va al maestro de condenados
+        bodega="bodega_id", producto="producto_id", nxp=True, exige_item=True),   # exige_item: la carga solo acepta referencias que existan en maestro_item (un nombre de producto en producto_id no cruza con nada y la vectorizacion no se aplica) · NxP en vectorizacion = condenado (item x tienda): va al maestro de condenados
     "condenados": dict(
         label="Condenados: items que no se despachan (todas las tiendas o solo una)", tabla="ddmrp.item_condenado",
         llave=["empresa", "bodega_id", "producto_id"], editable={"motivo": "txt"}, bodega="bodega_id", producto="producto_id", todas="*"),
@@ -164,7 +164,7 @@ AYUDA = {
                         "Esos items entran al maestro de items (se suman a SIESA_CRITERIOS_ITEMS, que queda como respaldo) y su inventario a repartir se lee de esa bodega en lugar del CEDI. Aplica desde el próximo ETL / corrida del motor.",
         "control-referencias": "Cota máxima y mínima por tienda y referencia, como fracción o % (20% = 0.2). Ajustan los topes: TOY ajustado = TOG × cota máx + TOR + ZA, "
                            "TOG ajustado = TOY ajustado + ZV + TOG × cota mín. Con cotas en 0 los topes ajustados quedan iguales a los calculados. No se usan cuando la venta diaria es baja (ADU entre 1 y 4) y no hay promoción.",
-    "vectorizacion": "Unidades extra que se suman a lo sugerido de esa tienda y referencia, p. ej. producto nuevo o campaña. Solo cuenta si la regla 'Sumar vectorización' está en Sí. "
+    "vectorizacion": "Unidades extra que se suman a lo sugerido de esa tienda y referencia, p. ej. producto nuevo o campaña. La columna producto_id debe traer el CÓDIGO de la referencia (ej. 190930): si trae el nombre del producto o un código que no está en el maestro de items, esa fila no se carga. Solo cuenta si la regla 'Sumar vectorización' está en Sí. "
                      "Escribir NxP condena el item en esa tienda (pasa al maestro Condenados).",
     "condenados": "Items que NO se despachan: el buffer se calcula y se ve, pero la cantidad sugerida queda en 0. Tienda * = el item queda condenado en todas las tiendas.",
     "unidad-despacho": "Múltiplo en que se despacha cada referencia (caja o display). Lo sugerido se redondea a este múltiplo (según la regla de redondeo) y también es el mínimo de la zona verde.",
@@ -666,6 +666,14 @@ def _preparar(d: dict, filas: list[dict], omitir: bool = False, malas_out: list 
     es_nxp = lambda v: isinstance(v, str) and v.strip().lower() in NXP
     por_cod, por_nom, empresas = _mapa_bodegas() if ("empresa" in d["llave"] or con_bodega) else ({}, {}, [])
     malas, out = [], []
+    items_ok: dict[str, set] = {}   # exige_item: referencia -> empresas donde existe en maestro_item
+    if d.get("exige_item") and d.get("producto"):
+        pc = d["producto"]
+        crudos = sorted({_valor_llave(pc, f.get(pc)) for f in filas if f.get(pc) not in (None, "")})
+        if crudos:
+            with pg.connect() as c:
+                for emp_i, pid_i in c.execute(text("SELECT empresa, producto_id FROM ddmrp.maestro_item WHERE producto_id = ANY(:p)"), {"p": crudos}).all():
+                    items_ok.setdefault(pid_i, set()).add(emp_i)
     cedis_ok: dict[str, set] = {}
     if d.get("valida_cedi") and "cedi" in cols:
         with pg.connect() as c:
@@ -708,6 +716,11 @@ def _preparar(d: dict, filas: list[dict], omitir: bool = False, malas_out: list 
                 llave["empresa"] = emp
             if not all(v for k, v in llave.items() if k != "empresa"):
                 raise ValueError("llave vacia")
+            if d.get("exige_item"):
+                pid_i, emp_i = llave[d["producto"]], llave.get("empresa")
+                if pid_i not in items_ok or (emp_i and emp_i not in items_ok[pid_i]):
+                    raise ValueError(f"{pid_i!r} no es una referencia del maestro de items" + (f" de la empresa {emp_i}" if emp_i and pid_i in items_ok else "")
+                                     + ": la columna producto_id debe traer el codigo de la referencia (ej. 190930), no el nombre del producto")
             fila_base = dict(llave)
             cond_nxp = bool(d.get("nxp")) and es_nxp(f.get("vectorizacion"))
             if cond_nxp and cond_out is not None:
