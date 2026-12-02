@@ -144,7 +144,6 @@ export default function Control() {
 
   const clave = qs(f).toString()
   const per = `desde=${desde}&hasta=${hasta}`
-  useEffect(() => { setNivel(n => n === 'empresa' ? n : n) }, [cambiosModo])
   useEffect(() => {
     let vivo = true; setCargando(true); setKpiCargando(false); setErr('')
     if (tendModo) {

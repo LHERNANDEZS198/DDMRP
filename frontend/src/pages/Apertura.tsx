@@ -45,8 +45,10 @@ export default function Apertura() {
   useEffect(() => { cargarOp() }, [])
 
   // ---- formulario
-  const [empresa, setEmpresa] = useState(una || '05')
-  useEffect(() => { if (una) setEmpresa(una) }, [una])
+  // empresa de la pantalla: sigue a la de la barra (`una`); si el usuario elige otra en el selector local, vale mientras la de la barra no cambie
+  const [elegida, setElegida] = useState<{ base: string; v: string } | null>(null)
+  const empresa = elegida && elegida.base === una ? elegida.v : (una || '05')
+  const setEmpresa = (v: string) => setElegida({ base: una, v })
   const [espejo, setEspejo] = useState<Tienda | null>(null)
   const [destino, setDestino] = useState<Tienda | null>(null)
   const [nombre, setNombre] = useState('')
