@@ -180,7 +180,7 @@ def buscar_skus(buscar: str = "", empresa: str | None = None, user=Depends(requi
 
 @router.get("/ventas-producto")
 def ventas_producto(empresa: str | None = None, desde: str | None = None, hasta: str | None = None, labs: str | None = None, categorias: str | None = None,
-                    acciones: str | None = None, un: str | None = None, q: str | None = None, crit: str | None = None, skus: str | None = None, canales: str | None = None, agrupar: str = "producto", limite: int = 3000,
+                    acciones: str | None = None, un: str | None = None, q: str | None = None, crit: str | None = None, skus: str | None = None, canales: str | None = None, agrupar: str = "producto", grupo: str | None = None, limite: int = 3000,
                     user=Depends(requiere("ver_control_compras"))):
     """Ventas facturadas por producto (o por mes y producto con agrupar=mes) con inventario y rotacion, KPI del filtro y la serie mensual."""
     if agrupar not in ("producto", "mes", "canal", "un"):
@@ -191,6 +191,9 @@ def ventas_producto(empresa: str | None = None, desde: str | None = None, hasta:
     dim = "x.unidad_negocio" if agrupar == "un" else "x.canal"      # dimension del resumen y del detalle en las vistas «Por canal» / «Por UN»
     per = "x.periodo, " if agrupar == "mes" else f"{dim}, " if agrupar in ("canal", "un") else ""
     sel_g = f"{dim} AS grupo, " if agrupar in ("canal", "un") else ""
+    # `grupo`: el canal (o UN) elegido en el resumen. Solo recorta el detalle (filas y su total); los KPI, la serie y el resumen siguen siendo los de todo lo filtrado.
+    # Se filtra en el servidor porque el detalle se corta en `limite` filas y los canales que quedan al final del orden (p. ej. «Tiendas…») salian vacios al filtrar en pantalla.
+    w_det, p_det = (f"{w} AND {dim} = :grupo", p | {"grupo": grupo}) if grupo is not None and agrupar in ("canal", "un") else (w, p)
     with pg.connect() as c:
         kpi = _filas(c, f"""SELECT count(DISTINCT x.producto_id)::int AS items, COALESCE(SUM(x.cantidad), 0)::float8 AS cantidad, COALESCE(SUM(x.valor_bruto), 0)::float8 AS bruto,
                                    COALESCE(SUM(x.descuento), 0)::float8 AS descuento, COALESCE(SUM(x.costo), 0)::float8 AS costo {joins} WHERE {w}""", p)[0]
@@ -199,10 +202,10 @@ def ventas_producto(empresa: str | None = None, desde: str | None = None, hasta:
         filas = _filas(c, f"""SELECT {sel_g}{'x.periodo, ' if agrupar == 'mes' else ''}x.producto_id, mi.descripcion, COALESCE(mi.categoria || ' - ' || NULLIF(lb.nombre, ''), mi.categoria, '') AS laboratorio, COALESCE(cr1.nombre, ic1.criterio_id, '') AS categoria,
                                      COALESCE(cr3.nombre, ic3.criterio_id, '') AS accion, SUM(x.cantidad)::float8 AS cantidad, SUM(x.valor_bruto)::float8 AS bruto,
                                      SUM(x.descuento)::float8 AS descuento, SUM(x.costo)::float8 AS costo
-                              {joins} WHERE {w}
+                              {joins} WHERE {w_det}
                               GROUP BY {per}x.producto_id, mi.descripcion, lb.nombre, mi.categoria, cr1.nombre, ic1.criterio_id, cr3.nombre, ic3.criterio_id
-                              ORDER BY {'x.periodo DESC, ' if agrupar == 'mes' else f'{dim}, ' if agrupar in ('canal', 'un') else ''}SUM(x.cantidad) DESC NULLS LAST, x.producto_id LIMIT :lim""", p | {"lim": lim})
-        total_filas = c.execute(text(f"SELECT count(*) FROM (SELECT 1 {joins} WHERE {w} GROUP BY {per}x.producto_id) t"), p).scalar() or 0
+                              ORDER BY {'x.periodo DESC, ' if agrupar == 'mes' else f'{dim}, ' if agrupar in ('canal', 'un') else ''}SUM(x.cantidad) DESC NULLS LAST, x.producto_id LIMIT :lim""", p_det | {"lim": lim})
+        total_filas = c.execute(text(f"SELECT count(*) FROM (SELECT 1 {joins} WHERE {w_det} GROUP BY {per}x.producto_id) t"), p_det).scalar() or 0
         # resumen por canal o por unidad de negocio (segun agrupar) de lo filtrado
         resumen_canal = _filas(c, f"""SELECT {dim} AS grupo, count(DISTINCT x.producto_id)::int AS items, SUM(x.cantidad)::float8 AS cantidad, SUM(x.valor_bruto)::float8 AS bruto,
                                              SUM(x.descuento)::float8 AS descuento, SUM(x.costo)::float8 AS costo {joins} WHERE {w} GROUP BY {dim} ORDER BY SUM(x.valor_bruto - x.descuento) DESC NULLS LAST""", p)

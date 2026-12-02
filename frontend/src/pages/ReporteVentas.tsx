@@ -24,7 +24,7 @@ export default function ReporteVentas() {
   const setCanalSel = (v: string | null) => setElegido(v === null ? null : { contexto, valor: v })
   const agr = vistaCanal !== 'general' ? vistaCanal : agrupar
   // se conservan los datos anteriores mientras llegan los nuevos (la pantalla solo se atenua)
-  const q = useQuery({ queryKey: ['rep-ventas', qs, agr], queryFn: () => api(`/compras/reportes/ventas-producto?${qs}&agrupar=${agr}`), enabled: !!f, placeholderData: keepPreviousData })
+  const q = useQuery({ queryKey: ['rep-ventas', qs, agr, canalSel], queryFn: () => api(`/compras/reportes/ventas-producto?${qs}&agrupar=${agr}${canalSel !== null ? '&grupo=' + encodeURIComponent(canalSel) : ''}`), enabled: !!f, placeholderData: keepPreviousData })
   const d: any = q.data ?? null
   const cargando = q.isFetching
   const e2 = q.error ? String((q.error as Error)?.message || q.error) : ''
@@ -68,7 +68,7 @@ export default function ReporteVentas() {
   ], [nomGrupo])
   const totalCanal = d ? [{ grupo: 'Total', neta: d.kpis.neta, part: 1, margen: d.kpis.neta - d.kpis.costo, rent: d.kpis.rent, cantidad: d.kpis.cantidad, items: d.kpis.items,
     precio_unit: d.kpis.cantidad > 0 ? d.kpis.neta / d.kpis.cantidad : null, costo_unit: d.kpis.cantidad > 0 ? d.kpis.costo / d.kpis.cantidad : null, bruto: d.kpis.bruto, descuento: d.kpis.descuento, costo: d.kpis.costo }] : []
-  const filasDetalle = useMemo(() => (d?.filas || []).filter((r: any) => vistaCanal === 'general' || canalSel === null || (r.grupo ?? '') === canalSel), [d, vistaCanal, canalSel])
+  const filasDetalle = d?.filas || []     // con un canal elegido el servidor ya trae solo sus filas
   const total = d ? [{ descripcion: 'Total', cantidad: d.kpis.cantidad, costo: d.kpis.costo, neta: d.kpis.neta, bruto: d.kpis.bruto, descuento: d.kpis.descuento, rent: d.kpis.rent, margen: d.kpis.neta - d.kpis.costo }] : []
 
   if (err) return <Alert severity="error">{err}</Alert>
