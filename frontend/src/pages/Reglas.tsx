@@ -15,6 +15,7 @@ const grupos: [string, string[]][] = [
   ['Inventario del CEDI (cuando no alcanza)', ['cedi_solo_ubicaciones_validas', 'cedi_regla_reparto']],
   ['Clase de tienda (ABC por venta)', ['clase_tienda_meses', 'clase_tienda_corte_a', 'clase_tienda_corte_b']],
   ['Envío a las tiendas (Matriz de despacho)', ['valor_minimo_envio']],
+  ['Envío a Siesa por el BPM (Matriz de despacho)', ['despacho_destino', 'despacho_requiere_aprobacion', 'despacho_archivos']],
   ['Qué items entran al modelo', ['solo_items_activos', 'rec_suma_original']],
   ['Datos de Siesa', ['etl_traer_ventas', 'ventas_todas_tiendas', 'inv_tiendas_resta_comprometido', 'inv_tiendas_resta_sin_acumular']],
   ['Requisiciones RIT (tránsito a tiendas)', ['rit_abiertas_transito', 'rit_incluir_aprobadas', 'rit_dias_historia', 'rit_alerta_dias']],
@@ -114,6 +115,29 @@ function Diagnostico() {
     </Box>)
 }
 
+/** Datos del documento de requisición que se manda a Siesa por el BPM (solicitante, tipo, concepto…). Por empresa; vacío = vuelve a regir el .env. */
+function DespachoSiesaConfig({ empresa, editar, onCambio }: { empresa: string; editar: boolean; onCambio: (m: string) => void }) {
+  const [c, setC] = useState<{ clave: string; titulo: string; ayuda: string; valor: string; defecto: string; origen: string }[]>([])
+  const cargar = () => api('/despacho/siesa/config?empresa=' + empresa).then(setC).catch(() => setC([]))
+  useEffect(() => { cargar() }, [empresa])
+  const guardar = async (clave: string, valor: string) => {
+    try { await api('/despacho/siesa/config', { method: 'PUT', body: JSON.stringify({ empresa, valores: { [clave]: valor } }) }); onCambio('Datos del documento a Siesa: guardado.'); cargar() }
+    catch (e: any) { onCambio('Error: ' + e.message) }
+  }
+  if (!c.length) return null
+  return (
+    <Box sx={{ display: 'grid', gap: 1.5 }}>
+      <Typography variant="body2" color="text.secondary">Datos del documento (requisición inter-bodega) para {NOMBRE_EMPRESA[empresa] ?? empresa}. Si dejas un campo vacío vuelve al valor por defecto.</Typography>
+      {c.map(x => (
+        <Box key={x.clave} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 280px' }, gap: 1, alignItems: 'center' }}>
+          <Box><Typography sx={{ fontWeight: 600 }}>{x.titulo}{x.origen === 'ui' && <Chip size="small" color="warning" label="Editado aquí" sx={{ ml: 1 }} />}</Typography>
+            <Typography variant="caption" color="text.secondary">{x.ayuda} Por defecto: {x.defecto}</Typography></Box>
+          <TextField size="small" disabled={!editar} defaultValue={x.valor} key={x.clave + x.valor}
+            onBlur={e => { const v = e.target.value.trim(); if (v !== x.valor) guardar(x.clave, v === x.defecto ? '' : v) }} />
+        </Box>))}
+    </Box>)
+}
+
 export default function Reglas() {
   const { puede } = useYo(); const editar = puede('editar_reglas'); const motor = puede('correr_motor')
   const [reglas, setReglas] = useState<Regla[]>([])
@@ -154,6 +178,7 @@ export default function Reglas() {
                       onBlur={e => { const v = Number(e.target.value); if (v !== r.valor) guardar(r, v) }} />}
               </Box>))}
             {titulo.startsWith('Inventario del CEDI') && <RepartoDias empresa={emp} editar={editar} onCambio={setMsg} />}
+            {titulo.startsWith('Envío a Siesa por el BPM') && <DespachoSiesaConfig empresa={emp} editar={editar} onCambio={setMsg} />}
           </CardContent>
         </Card>))}
       {(puede('sincronizar_siesa') || motor) && (

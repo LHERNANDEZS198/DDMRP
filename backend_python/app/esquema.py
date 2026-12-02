@@ -628,6 +628,25 @@ SENTENCIAS_COMPRAS = [
     "ALTER TABLE ddmrp.orden_compra_linea ADD COLUMN IF NOT EXISTS costo_original NUMERIC(16,4)",
     "ALTER TABLE ddmrp.orden_compra_linea ADD COLUMN IF NOT EXISTS cantidad_calculada NUMERIC(16,3)",   # lo que calculo el motor al montar la OC (para que el aprobador vea que cambio compras)
     "ALTER TABLE ddmrp.orden_compra_linea ADD COLUMN IF NOT EXISTS costo_calculado NUMERIC(16,4)",      # la cotizacion al montar la OC
+    # Despachos a Siesa por el BPM (requisicion inter-bodega, plano 0440/0441). Un envio = un archivo: de todo el DIA o de una sola tienda (regla despacho_archivos).
+    # El consecutivo propio es el id; la referencia (f440_referencia = DDMRPD000012) es la llave anti-duplicados y va tambien en las notas del documento.
+    # estado: borrador | en_bpm | en_revision | aprobada | rechazada | creada | error | incierta (timeout: no se sabe si Siesa lo guardo; se reconsulta por la referencia, NUNCA se reenvia a ciegas)
+    """CREATE TABLE IF NOT EXISTS ddmrp.despacho_envio (
+         id BIGSERIAL PRIMARY KEY, empresa TEXT NOT NULL, ejecucion_id BIGINT, dia INT, bodega_id TEXT, referencia TEXT,
+         estado TEXT NOT NULL DEFAULT 'borrador', mensaje TEXT, siesa_consecutivo TEXT, bpm_id TEXT, requiere_revision BOOLEAN NOT NULL DEFAULT FALSE,
+         grupo TEXT, tomada_por TEXT, tiendas INT, lineas INT, unidades NUMERIC(16,3), valor NUMERIC(18,2), nota TEXT, fecha_plano DATE, intentos INT NOT NULL DEFAULT 0,
+         creado_por TEXT, creado TIMESTAMPTZ NOT NULL DEFAULT now(), enviado TIMESTAMPTZ, estado_bpm_fecha TIMESTAMPTZ)""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS despacho_envio_ref ON ddmrp.despacho_envio (referencia)",
+    "ALTER TABLE ddmrp.usuario ADD COLUMN IF NOT EXISTS solicitante TEXT",   # codigo de solicitante en Siesa (f440_id_solicitante, max 5) de quien abastece: va en sus despachos y planos
+    "ALTER TABLE ddmrp.despacho_envio ADD COLUMN IF NOT EXISTS solicitante TEXT",   # el que se uso al armar el envio: un reintento manda el mismo
+    "CREATE INDEX IF NOT EXISTS despacho_envio_creado ON ddmrp.despacho_envio (empresa, creado DESC)",
+    """CREATE TABLE IF NOT EXISTS ddmrp.despacho_envio_linea (
+         envio_id BIGINT NOT NULL REFERENCES ddmrp.despacho_envio(id) ON DELETE CASCADE, bodega_id TEXT NOT NULL, id_co TEXT, producto_id TEXT NOT NULL,
+         cantidad NUMERIC(16,3) NOT NULL, PRIMARY KEY (envio_id, bodega_id, producto_id))""",
+    "INSERT INTO ddmrp.parametro VALUES ('despacho_destino', 0, 'Despacho a Siesa: 0 = solo archivo plano de Excel (no se envia nada por web service), 1 = enviar al BPM, que lo crea en Siesa') ON CONFLICT DO NOTHING",
+    "INSERT INTO ddmrp.parametro VALUES ('despacho_requiere_aprobacion', 0, 'Despacho a Siesa por el BPM: 0 = se crea en Siesa sin pasar por una aprobacion (la aprobacion ya se hizo en la matriz), 1 = el BPM exige que un aprobador lo revise antes') ON CONFLICT DO NOTHING",
+    "INSERT INTO ddmrp.parametro VALUES ('despacho_archivos', 1, 'Despacho a Siesa por el BPM: 1 = un archivo por DIA de abastecimiento (un documento por tienda dentro del archivo), 2 = un archivo por tienda') ON CONFLICT DO NOTHING",
+    "ALTER TABLE ddmrp.abast_bitacora ADD COLUMN IF NOT EXISTS sin_minimo SMALLINT DEFAULT 0 CHECK (sin_minimo IS NULL OR sin_minimo IN (0, 1))",   # 1 = la tienda se despacha aunque no llegue al valor minimo de envio
 ]
 
 

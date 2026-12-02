@@ -25,11 +25,11 @@ ANCHO = {"producto_id": 6, "empresa": 2, "sucursal": 3, "plan_id": 3, "criterio_
 MAESTROS = {
     "bitacora": dict(
         label="Bitacora: tiendas que se abastecen (nombre, lead time, frecuencia, CEDI y centro de operacion)", tabla="ddmrp.abast_bitacora",
-        llave=["empresa", "bodega_id"], editable={"descripcion": "txt", "frecuencia": "num", "leadtime": "num", "cedi": "txt", "id_co": "txt", "activa": "int"},
+        llave=["empresa", "bodega_id"], editable={"descripcion": "txt", "frecuencia": "num", "leadtime": "num", "cedi": "txt", "id_co": "txt", "activa": "int", "sin_minimo": "int"},
         bodega="bodega_id", producto=None, valida_cedi=True,
-        booleanas=("activa",),       # 1 / 0 / si / no: 0 = tienda apagada (no entra al motor, ni a la demanda del CEDI, ni se le traen ventas); vacio = activa
+        booleanas=("activa", "sin_minimo"),       # 1 / 0 / si / no: 0 = tienda apagada (no entra al motor, ni a la demanda del CEDI, ni se le traen ventas); vacio = activa
         nombre_en_tabla=True,        # el nombre de la tienda vive en la bitacora (fuente de verdad); un archivo con bodega_nombre / tienda / nombre lo guarda aqui
-        conservar=("descripcion", "activa")), # una celda de nombre vacia en la carga NO borra el nombre que ya tiene
+        conservar=("descripcion", "activa", "sin_minimo")), # una celda de nombre vacia en la carga NO borra el nombre que ya tiene
     "clase-tienda": dict(
         label="Clase de tienda (A/B/C): la calcula el motor por venta; aqui puedes fijarla a mano (A, B o C) y manda sobre la calculada", tabla="ddmrp.tienda_clase",
         llave=["empresa", "bodega_id"], editable={"clase_manual": "txt"}, bodega="bodega_id", producto=None, global_=True, empresa_obligatoria=True),
@@ -159,6 +159,7 @@ AYUDA = {
     "bitacora": "Las tiendas que se abastecen y su nombre: ESTA es la fuente de verdad de las tiendas (el nombre que escribas aquí es el que se ve en todo el sistema; Siesa solo se usa si no hay nombre). Solo las que tú metas aquí (nada se agrega solo). Por tienda: nombre, lead time (días que tarda el producto en llegar a la tienda), frecuencia (cada cuántos días se abastece), "
                 "CEDI que la abastece (código de bodega del maestro CEDIs, ej. PT001) y centro de operación para el archivo plano de Siesa (si lo dejas vacío, el ETL lo completa desde Siesa y si no hay, se deduce con la regla del ejemplo). "
                 "El lead time × la venta diaria da la zona amarilla y la frecuencia × la venta diaria da la verde; además el lead time define el factor de la zona roja (maestro Factores). "
+                "Sin mínimo (1 / 0 / sí / no): 1 = la tienda se despacha aunque su despacho no llegue al valor mínimo de envío (regla valor_minimo_envio, $350.000 por defecto). "
                 "Una tienda que no esté aquí no entra al cálculo del motor.",
     "origen-categoria": "Categorías de items (plan y criterio de Siesa, ej. plan 001 criterio 0008 SUMINISTROS y 0009 PUBLICIDAD) que se abastecen desde una bodega distinta al CEDI (ej. SM003 en Funat, SM001 en Stores). "
                         "Esos items entran al maestro de items (se suman a SIESA_CRITERIOS_ITEMS, que queda como respaldo) y su inventario a repartir se lee de esa bodega en lugar del CEDI. Aplica desde el próximo ETL / corrida del motor.",

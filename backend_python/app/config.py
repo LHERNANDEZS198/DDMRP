@@ -109,13 +109,18 @@ class Settings(BaseSettings):
 
     # --- Archivo plano de Siesa (requisicion inter-bodega, ver docs/Abastecimiento dia 4_15102026.xlsx) ---
     plano_tipo_docto: str = "RIT"
-    plano_solicitante: str = "S688"
+    plano_solicitante: str = "S810"
     plano_bodega_salida: str = "PT001"
     plano_motivo: str = "01"
     plano_unidad_medida: str = "UND"
     plano_un_movto: int = 12
     plano_dias_entrega: int = 1
     plano_referencia: str = "DDMRP"
+    # --- Requisicion inter-bodega por web service (plano de ancho fijo 0440/0441, via el BPM). Respaldo del .env: lo que se edite en Reglas > Despacho a Siesa manda (ddmrp.conexion) ---
+    rit_concepto: str = "607"            # f440/f441_id_concepto: 607 = Transferencias
+    rit_clase_docto: str = "75"          # f440_id_clase_docto: 75 = Requisiciones internas transferencias
+    rit_estado: int = 1                  # f440_ind_estado: 1 = aprobada (0 = en elaboracion)
+    rit_referencia_prefijo: str = "DDMRPD"   # f440_referencia = prefijo + consecutivo del envio con ceros (20 caracteres como maximo): DDMRPD000012
 
     @property
     def pg_url(self) -> str:

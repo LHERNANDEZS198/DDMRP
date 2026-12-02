@@ -12,7 +12,7 @@ import { confirmar } from '../alertas'
 
 type Perm = { clave: string; label: string; grupo: string }
 type Perfil = { perfil_id: string; nombre: string; descripcion: string; nivel: string; permisos: string[]; sistema: boolean; usuarios: number }
-type Usr = { usuario_id: string; nombre: string; email?: string | null; perfil_id: string; perfil: string; activo: boolean; bodegas: string[]; categorias: string[]; empresas?: string[]; bootstrap: boolean }
+type Usr = { usuario_id: string; nombre: string; email?: string | null; solicitante?: string | null; perfil_id: string; perfil: string; activo: boolean; bodegas: string[]; categorias: string[]; empresas?: string[]; bootstrap: boolean }
 type Op = { id: string; nombre: string }
 
 const NIVELES: Record<string, string> = {
@@ -53,7 +53,7 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
   const guardar = async (u: Partial<Usr>, cerrar = true) => {
     try {
       await api('/usuarios/' + encodeURIComponent(u.usuario_id!.trim()), { method: 'PUT', body: JSON.stringify({
-        nombre: u.nombre ?? '', email: u.email ?? '', perfil_id: u.perfil_id, activo: u.activo ?? true, bodegas: u.bodegas ?? [], categorias: u.categorias ?? [], empresas: u.empresas ?? [] }) })
+        nombre: u.nombre ?? '', email: u.email ?? '', solicitante: u.solicitante ?? '', perfil_id: u.perfil_id, activo: u.activo ?? true, bodegas: u.bodegas ?? [], categorias: u.categorias ?? [], empresas: u.empresas ?? [] }) })
       setMsg(`Usuario ${u.usuario_id} guardado`); if (cerrar) setEd(null); cargar()
     } catch (e: any) { setMsg('Error: ' + e.message) }
   }
@@ -108,6 +108,8 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Typography variant="body2" color="text.secondary">Entras con ese perfil sin pasar por reloj. Arriba verás un aviso con el botón para volver a tu usuario; la sesión de prueba dura 2 horas.</Typography>
+            <TextField size="small" label="Solicitante en Siesa" value={ed?.solicitante ?? ''} onChange={e => setEd(x => ({ ...x!, solicitante: e.target.value.toUpperCase().slice(0, 5) }))}
+              helperText="Código del tercero que va como solicitante en los despachos y planos que arma esta persona (máx. 5). Vacío = usa el de la empresa (Reglas → Envío a Siesa por el BPM)." />
             <TextField select size="small" label="Perfil" value={vc?.perfil_id ?? ''} onChange={e => setVc(x => ({ ...x!, perfil_id: e.target.value }))}>
               {perfiles.map(p => <MenuItem key={p.perfil_id} value={p.perfil_id}>{p.nombre}</MenuItem>)}
             </TextField>

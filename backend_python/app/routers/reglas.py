@@ -140,6 +140,15 @@ REGLAS = [
     dict(clave="mult_cota_min_promo", titulo="Multiplicador de cota minima en promocion", ayuda="Hoja Modelo BA.", opciones=None),
     dict(clave="adu_bajo_min", titulo="ADU bajo: desde", ayuda="Entre desde y hasta, ZRB = 0.", opciones=None),
     dict(clave="adu_bajo_max", titulo="ADU bajo: hasta", ayuda="Entre desde y hasta, ZRB = 0.", opciones=None),
+    dict(clave="despacho_destino", titulo="Despacho a Siesa: envío por el BPM",
+         ayuda="Solo archivo: se sigue generando el plano de Excel y no se envía nada. BPM: en la matriz aparece «Enviar a Siesa (BPM)»; DDMRP arma el plano de la requisición (RIT) y el BPM lo crea en Siesa. Requiere la URL y el secreto del BPM (Reglas de compras > Conexión con el BPM).",
+         opciones=[{"valor": 0, "label": "Solo archivo de Excel"}, {"valor": 1, "label": "Enviar al BPM (crea la requisición en Siesa)"}]),
+    dict(clave="despacho_requiere_aprobacion", titulo="Despacho a Siesa: aprobación en el BPM",
+         ayuda="No (por defecto): el despacho ya se aprobó en la matriz y el BPM lo crea en Siesa sin más pasos. Sí: el BPM crea una tarea de revisión y solo lo crea en Siesa cuando un aprobador del grupo despacho_aprobadores lo aprueba. Si falla el envío a Siesa, el BPM avisa por correo en ambos casos.",
+         opciones=[{"valor": 0, "label": "No: se crea en Siesa sin aprobación"}, {"valor": 1, "label": "Sí: un aprobador lo revisa en el BPM"}]),
+    dict(clave="despacho_archivos", titulo="Despacho a Siesa: archivos por envío",
+         ayuda="Un archivo por DIA de abastecimiento: todas las tiendas del día viajan juntas (un documento por tienda). Un archivo por tienda: cada tienda es su propio envío y, si una falla, las demás salen igual.",
+         opciones=[{"valor": 1, "label": "Uno por DIA de abastecimiento"}, {"valor": 2, "label": "Uno por tienda"}]),
 ]
 CLAVES = {r["clave"]: r for r in REGLAS}
 

@@ -102,7 +102,8 @@ def cedi(empresa: str | None = None, user=Depends(requiere("ver_despacho"))):
         minimo = float(param(c, "valor_minimo_envio", empresa, 0) or 0)
         con_costos = c.execute(text("SELECT count(*) FROM ddmrp.costo_item")).scalar()
         dias_reparto = reparto.dias_alcance(c, empresa)
-    return {"minimo_envio": minimo, "con_costos": con_costos, "dias_reparto": dias_reparto, "bodega": settings.siesa_cedi_bodega, "por_empresa": por_empresa, "productos": n, "con_stock": con, "corte": corte, "regla": regla,
+        sin_minimo = [r[0] for r in c.execute(text("SELECT bodega_id FROM ddmrp.abast_bitacora WHERE empresa = :e AND COALESCE(sin_minimo, 0) = 1 ORDER BY bodega_id"), {"e": empresa}).all()]
+    return {"minimo_envio": minimo, "sin_minimo": sin_minimo, "con_costos": con_costos, "dias_reparto": dias_reparto, "bodega": settings.siesa_cedi_bodega, "por_empresa": por_empresa, "productos": n, "con_stock": con, "corte": corte, "regla": regla,
             "regla_nombre": reparto.REGLAS.get(regla, "?"), "items_con_reserva": res, "limitadas": ult, "activo": regla != 0 and n > 0}
 
 class FilaPedido(BaseModel):
@@ -236,7 +237,7 @@ def desaprobar(items: list[Clave], user=Depends(requiere("aprobar_despacho"))):
 
 
 def tiendas_bajo_minimo(c, eid: int, bodegas: list[str] | None = None, empresa: str | None = None) -> tuple[dict[str, float], float, bool]:
-    """Tiendas cuyo despacho APROBADO vale menos que el minimo (regla valor_minimo_envio), a costo promedio.
+    """Tiendas cuyo despacho APROBADO vale menos que el minimo (regla valor_minimo_envio), a costo promedio. Las tiendas con sin_minimo = 1 en la bitacora quedan exentas.
     Devuelve ({tienda: valor}, minimo, hay_costos). Sin costos cargados o con minimo 0 la regla no se aplica."""
     minimo = float(param(c, "valor_minimo_envio", empresa, 0) or 0)   # el minimo es una regla de cada empresa
     hay = bool(c.execute(text("SELECT EXISTS (SELECT 1 FROM ddmrp.costo_item)")).scalar())
@@ -244,7 +245,9 @@ def tiendas_bajo_minimo(c, eid: int, bodegas: list[str] | None = None, empresa: 
         return {}, minimo, hay
     rows = c.execute(text("""SELECT s.bodega_id, COALESCE(SUM(COALESCE(s.cantidad_aprobada, s.cantidad_sugerida) * COALESCE(ci.costo, 0)), 0)::float8
                              FROM ddmrp.sugerencias_envio s LEFT JOIN ddmrp.costo_item ci ON ci.empresa = s.empresa AND ci.producto_id = s.producto_id
+                             LEFT JOIN ddmrp.abast_bitacora bi ON bi.empresa = s.empresa AND bi.bodega_id = s.bodega_id
                              WHERE s.ejecucion_id = :e AND s.estado = 'APROBADA' AND COALESCE(s.cantidad_aprobada, s.cantidad_sugerida) >= 0.5
+                               AND COALESCE(bi.sin_minimo, 0) = 0     -- tiendas marcadas «sin mínimo» en la bitácora (Maestros): se despachan aunque no lleguen al valor mínimo
                                AND (CAST(:bs AS text[]) IS NULL OR s.bodega_id = ANY(CAST(:bs AS text[]))) AND (CAST(:em AS text) IS NULL OR s.empresa = :em)
                              GROUP BY s.bodega_id"""), {"e": eid, "bs": bodegas or None, "em": empresa}).all()
     return {b: v for b, v in rows if v < minimo}, minimo, True
@@ -334,8 +337,9 @@ def exportar_plano(req: PlanoReq, user=Depends(requiere("descargar_planos"))):
         derivados = sorted({r[0] for r in rows if not r[3]})
         lineas = [(r[0], r[3] or co_derivado(r[0]), r[1], float(r[2])) for r in rows]
         fecha = req.fecha or date.today()
+        from .despacho_siesa import solicitante_de   # import tardio: despacho_siesa importa este modulo
         data = generar_xlsx(lineas, fecha=fecha, consec_inicial=req.consec_inicial,
-                            notas=req.notas or notas_por_defecto(fecha, req.dia))
+                            notas=req.notas or notas_por_defecto(fecha, req.dia), solicitante=solicitante_de(user['id'], req.empresa))
         if req.marcar_enviadas:
             consumir_vectorizacion(c, eid, req.empresa, sorted({r[0] for r in rows}))
             c.execute(text("""UPDATE ddmrp.sugerencias_envio SET estado = 'ENVIADA'::ddmrp.estado_sugerencia

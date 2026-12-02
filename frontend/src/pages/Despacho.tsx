@@ -18,6 +18,7 @@ import { confirmar } from '../alertas'
 import { GuiaDespacho } from '../guias'
 import HelpOutline from '@mui/icons-material/HelpOutline'
 import { useEmpresa } from '../Empresa'
+import DespachosSiesa from './DespachosSiesa'
 
 const cop = (v: number) => '$' + Math.round(v).toLocaleString('es-CO')
 const unidades = (r: any) => Number(r.cantidad_aprobada ?? r.cantidad_sugerida) || 0
@@ -68,6 +69,8 @@ export default function Despacho() {
   const [marcar, setMarcar] = useState(false)
   const [cedi, setCedi] = useState<any>(null)
   const [guia, setGuia] = useState(false)
+  const [siesa, setSiesa] = useState<any>(null)        // estado del envío directo a Siesa por el BPM (regla despacho_destino)
+  const [modalSiesa, setModalSiesa] = useState(false)
   // empresa obligatoria (05 Funat / 21 Stores): cada una tiene su CEDI, su matriz y su plano
   const { una: empresa } = useEmpresa()
   // filtros de la lista (en pantalla): texto, laboratorio, zona, solo lo limitado por el CEDI
@@ -79,6 +82,7 @@ export default function Despacho() {
   const [bajandoAud, setBajandoAud] = useState(false)
   const [ediciones, setEdiciones] = useState(0)   // al cambiar "A enviar" a mano se recalculan los totales
   useEffect(() => { api('/despacho/cedi?empresa=' + empresa).then(setCedi).catch(() => {}) }, [empresa])
+  useEffect(() => { if (empresa) api('/despacho/siesa/estado?empresa=' + empresa).then(setSiesa).catch(() => setSiesa(null)) }, [empresa])
   const [ver, setVer] = useState<'pendiente' | 'aprobada' | 'enviada'>('pendiente')
   // Corrida del dia: DIA de abastecimiento + tiendas elegidas (se pueden poner o quitar antes de generar)
   const [dias, setDias] = useState<{ dia: number; bodegas: string[] }[]>([])
@@ -150,8 +154,9 @@ export default function Despacho() {
   // tiendas bajo el mínimo según TODAS sus filas (no solo las filtradas): se pintan en gris en la matriz
   const bajoMin = useMemo(() => {
     const v = new Map<string, number>(); for (const r of rows) v.set(r.bodega_id, (v.get(r.bodega_id) ?? 0) + valorDe(r))
-    return new Set(regla ? [...v.entries()].filter(([, x]) => x < minimo).map(([b]) => b) : [])
-  }, [rows, ediciones, regla, minimo])
+    const exentas = new Set<string>(cedi?.sin_minimo ?? [])   // tiendas marcadas «sin mínimo» en la bitácora: nunca quedan bajo el mínimo
+    return new Set(regla ? [...v.entries()].filter(([b, x]) => x < minimo && !exentas.has(b)).map(([b]) => b) : [])
+  }, [rows, ediciones, regla, minimo, cedi])
   // Excel de auditoría (con fórmulas) de lo que se ve ahora mismo: mismas filas, con todos los filtros de la pantalla
   const TOPE_AUD = 10000
   const auditoria = async () => {
@@ -208,6 +213,21 @@ export default function Despacho() {
       if (marcar) cargar()
     } catch (x: any) { setMsg('Error: ' + x.message) }
   }
+  const enviarSiesa = async () => {
+    const sel = grid?.getSelectedRows() ?? []
+    const bodegas = sel.length ? [...new Set<string>(sel.map((x: any) => x.bodega_id))] : (filtrar ? tiendas : null)
+    const arch = siesa?.archivos === 'tienda' ? 'un archivo por tienda' : 'un archivo para todo el día'
+    if (!(await confirmar('Enviar a Siesa por el BPM', `Se envían las aprobadas de ${bodegas ? bodegas.length : 'todas las'} tienda(s) como requisición inter-bodega (${arch}). Quedan ENVIADAS y ya no se pueden devolver.` + (siesa?.requiere_aprobacion ? ' Pasa antes por aprobación.' : '') + (regla ? ` Las que valgan menos de ${cop(minimo)} (salvo las exentas) no se envían.` : ''), { si: 'Sí, enviar a Siesa' }))) return
+    try {
+      setMsg('Enviando al BPM…')
+      const r = await api('/despacho/siesa/enviar', { method: 'POST', body: JSON.stringify({ empresa, bodegas, dia: dia ? Number(dia) : null, nota: notas || null }) })
+      const mal = (r.envios ?? []).filter((e: any) => e.estado === 'error')
+      setMsg(`Enviados al BPM: ${(r.envios ?? []).length} despacho(s) · ${(r.envios ?? []).map((e: any) => e.referencia).join(', ')}`
+        + (mal.length ? ` · CON ERROR: ${mal.map((e: any) => `${e.referencia} (${e.mensaje})`).join('; ')} (reintenta desde «Despachos enviados a Siesa»)` : '')
+        + (r.bloqueadas?.length ? ` · NO se enviaron por estar bajo el mínimo de ${cop(r.minimo)}: ${r.bloqueadas.map((b: any) => `${b.bodega_id} (${cop(b.valor)})`).join(', ')}` : ''))
+      grid?.deselectAll(); cargar(); setModalSiesa(true)
+    } catch (x: any) { setMsg('Error: ' + x.message) }
+  }
   const enviar = async () => {
     const sel = grid?.getSelectedRows() ?? []
     const bodegas = sel.length ? [...new Set<string>(sel.map((x: any) => x.bodega_id))] : (filtrar ? tiendas : null)
@@ -222,6 +242,7 @@ export default function Despacho() {
   }
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 1.5, minHeight: 500 }}>
+      <DespachosSiesa abierto={modalSiesa} onClose={() => setModalSiesa(false)} empresa={empresa} />
       <Plegable id="despacho" titulo="corrida, acciones y filtros" resumen={<>
         <Chip label={`${Math.round(necesarioTot).toLocaleString('es-CO')} uds sugeridas`} size="small" />
         <Chip label={`${Math.round(tot.uds).toLocaleString('es-CO')} uds a enviar`} size="small" color="primary" />
@@ -264,7 +285,9 @@ export default function Despacho() {
           slotProps={{ htmlInput: { min: 1 } }} onChange={e => setConsec(Number(e.target.value))} />
         <FormControlLabel control={<Checkbox size="small" checked={marcar} onChange={e => setMarcar(e.target.checked)} />} label="Marcar como enviadas" />
         <Button variant="outlined" startIcon={<Download />} onClick={plano}>Generar archivo plano Siesa</Button>
-        <Button disabled title="Fase 3">Enviar a Siesa (web service)</Button></>}
+        {siesa?.listo && ver === 'aprobada' && <Tooltip title="Entrega el despacho al BPM, que lo crea en Siesa como requisición inter-bodega (sin descargar el plano)."><Button variant="contained" color="success" startIcon={<LocalShipping />} onClick={enviarSiesa}>Enviar a Siesa (BPM)</Button></Tooltip>}
+        {siesa?.destino_bpm && <Button variant="outlined" onClick={() => setModalSiesa(true)}>Despachos enviados a Siesa</Button>}
+        {siesa && !siesa.listo && <Tooltip title="Regla «despacho_destino» en Reglas (0 = solo Excel, 1 = BPM) y conexión «bpm» configurada en Admin."><span><Button disabled>Enviar a Siesa (BPM)</Button></span></Tooltip>}</>}
       </Paper>
       <Paper variant="outlined" sx={{ p: 1, display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
         <TextField size="small" label="Buscar item, descripción o tienda" value={fTexto} onChange={e => setFTexto(e.target.value)} sx={{ width: 260 }} />
@@ -301,7 +324,7 @@ export default function Despacho() {
             <TableHead><TableRow><TableCell>Tienda</TableCell><TableCell align="right">Filas</TableCell><TableCell align="right">Unidades</TableCell><TableCell align="right">Sugeridas</TableCell>
               <TableCell align="right">Costo</TableCell><TableCell>{regla ? `Mínimo ${cop(minimo)}` : 'Mínimo'}</TableCell></TableRow></TableHead>
             <TableBody>
-              {tot.lista.map(([b, x]) => { const bajo = regla && x.valor < minimo
+              {tot.lista.map(([b, x]) => { const bajo = regla && x.valor < minimo && !(cedi?.sin_minimo ?? []).includes(b)
                 return (<TableRow key={b} hover>
                   <TableCell>{b}</TableCell><TableCell align="right">{x.filas}</TableCell>
                   <TableCell align="right">{Math.round(x.uds).toLocaleString('es-CO')}</TableCell>
