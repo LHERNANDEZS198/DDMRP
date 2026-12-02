@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useLocalStorage } from '../hooks'
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, CircularProgress, MenuItem, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material'
 import ExpandMore from '@mui/icons-material/ExpandMore'
 import { ColDef } from 'ag-grid-community'
@@ -13,8 +15,6 @@ const BANDA: Record<string, { color: string; icono: string }> = {
 }
 const ETQ: Record<string, string> = { bajo: 'GMROI bajo', medio: 'GMROI medio', alto: 'En meta o más', sin_venta: 'Sin venta con inventario', sin_inv: 'Sin inventario promedio', sin_costo: 'Sin costo' }
 const dec = (v: any, d = 2) => v == null ? '—' : Number(v).toLocaleString('es-CO', { minimumFractionDigits: d, maximumFractionDigits: d })
-const guardado = <T,>(k: string, def: T): T => { try { const g = localStorage.getItem(k); return g == null ? def : JSON.parse(g) } catch { return def } }
-const guardar = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* sin almacenamiento */ } }
 
 type Punto = { id: string; d: string; x: number; y: number; inv: number; g: number; b: string }
 
@@ -66,13 +66,10 @@ function Dispersion({ puntos, minimo, objetivo, alto = 360 }: { puntos: Punto[];
 export default function ReporteIndicadores() {
   const { op, f, setF, qs, err } = useFiltros('indicadores')
   const [modo, setModo] = useModoVista()
-  const [alcance, setAlcance] = useState<'tiendas' | 'cedi'>(() => guardado('ddmrp_gmroi_alcance', 'tiendas'))
+  const [alcance, setAlcance] = useLocalStorage<'tiendas' | 'cedi'>('ddmrp_gmroi_alcance', 'tiendas')
   const [agrupar, setAgrupar] = useState<string>('laboratorio')
   const [banda, setBanda] = useState('')
-  const [d, setD] = useState<any>(null)
-  const [cargando, setCargando] = useState(false)
-  const [e2, setE2] = useState('')
-  const [recarga, setRecarga] = useState(0)
+  const [e2Calc, setE2] = useState('')      // error del botón «Recalcular»; el de la consulta sale de `q`
   const [calculando, setCalculando] = useState(false)
   const url = useMemo(() => {
     if (!qs) return ''
@@ -80,12 +77,10 @@ export default function ReporteIndicadores() {
     p.set('agrupar', agrupar); p.set('solo_cedi', alcance === 'cedi' ? 'true' : 'false')
     return p.toString()
   }, [qs, agrupar, alcance])
-  useEffect(() => {
-    if (!url) return
-    setCargando(true); setE2('')
-    api(`/compras/reportes/indicadores?${url}`).then(setD).catch(e => setE2(String(e?.message || e))).finally(() => setCargando(false))
-  }, [url, recarga])
-  useEffect(() => { guardar('ddmrp_gmroi_alcance', alcance) }, [alcance])
+  const q = useQuery({ queryKey: ['rep-indicadores', url], queryFn: () => api(`/compras/reportes/indicadores?${url}`), enabled: !!url, placeholderData: keepPreviousData })
+  const d: any = q.data ?? null
+  const cargando = q.isFetching
+  const e2 = e2Calc || (q.error ? String((q.error as Error)?.message || q.error) : '')
   /** Lanza el cálculo aparte (el mismo de la corrida diaria) y, cuando termina, vuelve a leer el informe. */
   const recalcular = async () => {
     setCalculando(true); setE2('')
@@ -96,7 +91,7 @@ export default function ReporteIndicadores() {
         const e = await api('/admin/progreso')
         if (e?.estado !== 'corriendo') break
       }
-      setRecarga(x => x + 1)
+      await q.refetch()
     } catch (e: any) { setE2(String(e?.message || e)) } finally { setCalculando(false) }
   }
 

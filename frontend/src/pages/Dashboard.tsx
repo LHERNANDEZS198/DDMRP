@@ -7,6 +7,7 @@ import { api } from '../api'
 import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import { ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
+import { useDebouncedValue } from '../hooks'
 
 const num = (p: any) => p.value == null ? '' : Number(p.value).toLocaleString('es-CO', { maximumFractionDigits: 2 })
 const COP = (p: any) => p.value == null ? '' : '$' + Math.round(p.value).toLocaleString('es-CO')
@@ -47,9 +48,8 @@ export default function Dashboard() {
   const [zona, setZona] = useState('ROJA')   // zona cuya lista se ve abajo (clic en una tarjeta)
   const [opc, setOpc] = useState<any>({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
   const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>([]); const [labs, setLabs] = useState<string[]>([])
-  const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([]); const [qd, setQd] = useState(''); const [q, setQ] = useState('')
+  const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([]); const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)
   useEffect(() => { api('/control/filtros').then(setOpc).catch(() => {}) }, [])
-  useEffect(() => { const t = setTimeout(() => setQ(qd), 400); return () => clearTimeout(t) }, [qd])
   // los filtros se resuelven en el servidor (mismos que Control DDMRP) y valen para las tarjetas y para la lista
   const qs = useMemo(() => {
     const p = new URLSearchParams()
@@ -84,7 +84,7 @@ export default function Dashboard() {
             getOptionLabel={(o: string) => valores.find((v: any) => v.id === o)?.nombre ?? o} onChange={(_, v) => setCrit(v)} renderInput={p => <TextField {...p} label="Valores" />} />}
         </>}
         <TextField size="small" label="Item (código o nombre)" value={qd} onChange={e => setQd(e.target.value)} sx={{ minWidth: 190, flex: '1 1 190px' }} />
-        {hayFiltro && <Chip size="small" label="Quitar filtros" onClick={() => { setEmpresa([]); setBodegas([]); setLabs([]); setPlan(''); setCrit([]); setQd(''); setQ('') }} />}
+        {hayFiltro && <Chip size="small" label="Quitar filtros" onClick={() => { setEmpresa([]); setBodegas([]); setLabs([]); setPlan(''); setCrit([]); setQd('') }} />}
       </Paper>
       <Paper variant="outlined" sx={{ flexShrink: 0, px: 1.5, py: 1, bgcolor: 'action.hover' }}>
         <Typography variant="body2" color="text.secondary">

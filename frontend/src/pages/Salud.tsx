@@ -7,6 +7,7 @@ import { api, bajar } from '../api'
 import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import { useEmpresa } from '../Empresa'
 import { ayudar } from '../ayuda'
+import { useDebouncedValue } from '../hooks'
 
 const COLOR_ABC: Record<string, string> = { I: '#1565c0', A: '#2e7d32', B: '#f9a825', C: '#9e9e9e', N: '#00acc1', D: '#6d4c41', S: '#8e24aa' }
 const TIPS: Record<string, string> = {
@@ -30,14 +31,13 @@ const M = (v: number) => Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString('es-CO', 
 export default function Salud() {
   const [criterio, setCriterio] = useState('margen'); const [meses, setMeses] = useState(12)
   const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>([]); const [labs, setLabs] = useState<string[]>([])
-  const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([]); const [q, setQ] = useState(''); const [qd, setQd] = useState('')
+  const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([]); const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)
   const [zonas, setZonas] = useState<string[]>([]); const [diag, setDiag] = useState<string[]>([])
   const [opc, setOpc] = useState<any>({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
   const [d, setD] = useState<any>(null)
   const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [bajando, setBajando] = useState(false)
 
   useEffect(() => { api('/control/filtros').then(setOpc).catch(e => setErr(e.message)) }, [])
-  useEffect(() => { const t = setTimeout(() => setQ(qd), 400); return () => clearTimeout(t) }, [qd])
   const qs = () => {
     const p = new URLSearchParams({ criterio, meses: String(meses) })
     if (empresa.length) p.set('empresa', empresa.join(',')); if (bodegas.length) p.set('bodegas', bodegas.join(',')); if (labs.length) p.set('labs', labs.join(','))

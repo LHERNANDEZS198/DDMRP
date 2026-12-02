@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Alert, Box, CircularProgress, Typography } from '@mui/material'
 import { ColDef } from 'ag-grid-community'
 import Tabla from '../Tabla'
@@ -8,16 +9,13 @@ import { Actualizacion, AvisoEmpresa, BarraFiltros, COLOR, Kpi, LineasAnio, MM, 
 /** Proveedor / PT: compras vs ventas, rentabilidad y cumplimiento (OTIF) por mes. Reemplaza las hojas «Ficha Proveedor» y «PT» del Power BI de compras. */
 export default function ReporteProveedor() {
   const { op, f, setF, qs, err, recargarOpciones } = useFiltros('proveedor')
-  const [d, setD] = useState<any>(null)
   const [modo, setModo] = useModoVista()
-  const [cargando, setCargando] = useState(false)
-  const [e2, setE2] = useState('')
-  const cargar = () => {
-    if (!f) return
-    setCargando(true); setE2('')
-    api(`/compras/reportes/proveedor?${qs}`).then(setD).catch(e => setE2(String(e?.message || e))).finally(() => setCargando(false))
-  }
-  useEffect(cargar, [qs])
+  // se conservan los datos anteriores mientras llegan los nuevos (la pantalla solo se atenua)
+  const q = useQuery({ queryKey: ['rep-proveedor', qs], queryFn: () => api(`/compras/reportes/proveedor?${qs}`), enabled: !!f, placeholderData: keepPreviousData })
+  const d: any = q.data ?? null
+  const cargando = q.isFetching
+  const e2 = q.error ? String((q.error as Error)?.message || q.error) : ''
+  const cargar = () => { q.refetch() }
   const num = (campo: string, titulo: string, fmt: (v: any) => string, ancho = 125, tip?: string): ColDef => ({ field: campo, headerName: titulo, type: 'numericColumn', width: ancho, filter: 'agNumberColumnFilter', headerTooltip: tip, valueFormatter: (p: any) => p.value == null ? '' : fmt(p.value) })
   const colsProd: ColDef[] = useMemo(() => [
     { field: 'producto_id', headerName: 'SKU', width: 100, pinned: 'left', filter: true },

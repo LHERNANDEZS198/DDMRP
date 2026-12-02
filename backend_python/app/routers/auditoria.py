@@ -90,7 +90,10 @@ def _generar_excel(user, w: str, p: dict, limite: int, origen: str = ""):
                    COALESCE(s.cantidad_necesaria, s.cantidad_sugerida)::float8 necesidad, s.stock_cedi::float8 stock_cedi,
                    s.cantidad_sugerida::float8 cantidad_sugerida, s.estado::text estado, s.cantidad_aprobada::float8 cantidad_aprobada, s.pct_buffer
             {FROM}
-            WHERE {w} ORDER BY s.bodega_id, s.pct_buffer LIMIT :lim"""), {**p, "lim": limite}).mappings()]
+            WHERE {w}
+            ORDER BY (COALESCE(s.cantidad_sugerida, 0) > 0 OR COALESCE(s.cantidad_necesaria, 0) > 0) DESC, s.bodega_id, s.pct_buffer LIMIT :lim"""), {**p, "lim": limite}).mappings()]
+        # si el tope recorta, quedan primero las filas con necesidad (antes se cortaba por orden de tienda y las ultimas tiendas, p.ej. SV049 en adelante, salian sin una sola fila)
+        filas.sort(key=lambda f: (f["bodega_id"], f["pct_buffer"] is None, f["pct_buffer"] or 0))
         kp = {"e": [f["empresa"] for f in filas], "b": [f["bodega_id"] for f in filas], "p": [f["producto_id"] for f in filas]}
         for f in filas:
             f.update(pronostico=0.0, cota_max=0.0, cota_min=0.0, promo=0, aum_cota_max=None, aum_cota_min=None)

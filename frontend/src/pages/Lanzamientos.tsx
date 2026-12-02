@@ -5,6 +5,7 @@ import Tabla from '../Tabla'
 import { api, bajar } from '../api'
 import { useEmpresa } from '../Empresa'
 import AvisoInfo from '../AvisoInfo'
+import { useDebouncedValue } from '../hooks'
 
 const hoy = () => new Date().toISOString().slice(0, 10)
 const hace = (d: number) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10)
@@ -31,13 +32,12 @@ export default function Lanzamientos() {
   const [desde, setDesde] = useState(hace(30)); const [hasta, setHasta] = useState(hoy())
   const [tipo, setTipo] = useState(''); const [minDias, setMinDias] = useState(0); const { una: empresa } = useEmpresa()
   const [labs, setLabs] = useState<string[]>([]); const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([])
-  const [q, setQ] = useState(''); const [qd, setQd] = useState('')
+  const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)
   const [opc, setOpc] = useState<any>({ laboratorios: [], criterios: [], base: [] })
   const [d, setD] = useState<{ filas: any[]; total: number; truncado: boolean; historia_desde: string | null }>({ filas: [], total: 0, truncado: false, historia_desde: null })
   const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [bajando, setBajando] = useState(false)
 
   useEffect(() => { api('/lanzamientos/filtros').then(setOpc).catch(e => setErr(e.message)) }, [])
-  useEffect(() => { const t = setTimeout(() => setQ(qd), 400); return () => clearTimeout(t) }, [qd])
   const qs = () => {
     const p = new URLSearchParams({ desde, hasta })
     if (tipo) p.set('tipo', tipo); if (minDias > 0) p.set('min_dias', String(minDias)); if (empresa) p.set('empresa', empresa)

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Alert, Box, Chip, CircularProgress, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import { ColDef } from 'ag-grid-community'
 import Tabla from '../Tabla'
@@ -11,23 +12,23 @@ const ejeUds = (v: number) => Math.abs(v) >= 1e6 ? (Math.round(v / 1e5) / 10).to
 /** Ventas por producto: lo que era la hoja «Ventas x Producto» del Power BI de compras. */
 export default function ReporteVentas() {
   const { op, f, setF, qs, err, recargarOpciones } = useFiltros('ventas')
-  const [d, setD] = useState<any>(null)
   const [modo, setModo] = useModoVista()
   const [agrupar, setAgrupar] = useState<'producto' | 'mes'>('producto')
   const [vistaCanal, setVistaCanal] = useState<'general' | 'canal' | 'un'>('general')     // «Por canal» / «Por UN»: el detalle sale por canal (o unidad de negocio) y producto y arriba un resumen
   const [grafUnidad, setGrafUnidad] = useState<'valor' | 'cantidad'>('valor')     // la gráfica por mes: venta y costo en pesos, o solo las unidades
   const nomGrupo = vistaCanal === 'un' ? 'Unidad de negocio' : 'Canal'
-  const [canalSel, setCanalSel] = useState<string | null>(null)     // canal clicado en el resumen: el detalle muestra solo ese
-  const [cargando, setCargando] = useState(false)
-  const [e2, setE2] = useState('')
-  const cargar = () => {
-    if (!f) return
-    setCargando(true); setE2('')
-    api(`/compras/reportes/ventas-producto?${qs}&agrupar=${vistaCanal !== 'general' ? vistaCanal : agrupar}`).then(setD).catch(e => setE2(String(e?.message || e))).finally(() => setCargando(false))
-  }
-  useEffect(cargar, [qs, agrupar, vistaCanal])
-  useEffect(() => { setCanalSel(null) }, [vistaCanal])
-  useEffect(() => { setCanalSel(null) }, [qs])
+  // fila clicada en el resumen: el detalle muestra solo esa. Se guarda con el contexto en que se eligió (filtros + vista), así al cambiar uno de los dos se descarta sola
+  const contexto = qs + '|' + vistaCanal
+  const [elegido, setElegido] = useState<{ contexto: string; valor: string } | null>(null)
+  const canalSel: string | null = elegido?.contexto === contexto ? elegido.valor : null
+  const setCanalSel = (v: string | null) => setElegido(v === null ? null : { contexto, valor: v })
+  const agr = vistaCanal !== 'general' ? vistaCanal : agrupar
+  // se conservan los datos anteriores mientras llegan los nuevos (la pantalla solo se atenua)
+  const q = useQuery({ queryKey: ['rep-ventas', qs, agr], queryFn: () => api(`/compras/reportes/ventas-producto?${qs}&agrupar=${agr}`), enabled: !!f, placeholderData: keepPreviousData })
+  const d: any = q.data ?? null
+  const cargando = q.isFetching
+  const e2 = q.error ? String((q.error as Error)?.message || q.error) : ''
+  const cargar = () => { q.refetch() }
 
   const num = (campo: string, titulo: string, fmt: (v: any) => string, ancho = 120, tip?: string): ColDef => ({ field: campo, headerName: titulo, type: 'numericColumn', width: ancho, filter: 'agNumberColumnFilter', headerTooltip: tip, valueFormatter: (p: any) => p.value == null ? '' : fmt(p.value) })
   const cols: ColDef[] = useMemo(() => [
@@ -120,7 +121,7 @@ export default function ReporteVentas() {
         <Box className="ag-theme-quartz">
           <Tabla memoria={'rep_ventas_resumen_' + vistaCanal} cargando={cargando} textoCargando="Cargando…" vacio="Sin ventas con estos filtros" rowData={d?.resumen || []} columnDefs={colsCanal}
             pinnedBottomRowData={totalCanal} defaultColDef={{ resizable: true, sortable: true }} domLayout="autoHeight"
-            onRowClicked={(e: any) => setCanalSel(prev => { const c = e.data?.grupo ?? ''; return prev === c ? null : c })}
+            onRowClicked={(e: any) => { const c = e.data?.grupo ?? ''; setCanalSel(canalSel === c ? null : c) }}
             getRowStyle={(p: any) => ({ cursor: 'pointer', ...(canalSel !== null && (p.data?.grupo ?? '') === canalSel ? { background: '#e3f2fd', fontWeight: 600 } : {}) })} />
         </Box>
       </Panel>}

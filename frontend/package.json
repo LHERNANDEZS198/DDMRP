@@ -13,6 +13,7 @@
     "@emotion/styled": "^11.14.1",
     "@mui/icons-material": "^7.3.11",
     "@mui/material": "^7.3.11",
+    "@tanstack/react-query": "^5.108.4",
     "ag-grid-community": "^32.3.0",
     "ag-grid-react": "^32.3.0",
     "react": "^18.3.1",

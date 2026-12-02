@@ -102,7 +102,7 @@ export default function Auditoria() {
         <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
           <Chip label={`${total.toLocaleString('es-CO')} combinaciones tienda × item`} />
           {d.filas.length < total && <Typography variant="caption" color="text.secondary">La vista previa muestra las primeras {d.filas.length}.</Typography>}
-          {sobra && <Alert severity="warning" sx={{ py: 0 }}>El Excel incluirá solo las primeras {f.limite.toLocaleString('es-CO')}: filtra más o sube el máximo.</Alert>}
+          {sobra && <Alert severity="warning" sx={{ py: 0 }}>El Excel incluirá {f.limite.toLocaleString('es-CO')} de {total.toLocaleString('es-CO')} filas: primero las que tienen necesidad y después el resto por tienda. Filtra más o sube el máximo para verlas todas.</Alert>}
         </Stack>)}
       <Box className="ag-theme-quartz" sx={{ flex: 1, minHeight: 300 }}>
         <Tabla cargando={cargando} textoCargando="Calculando la auditoría…" vacio="Ningún ítem cumple los filtros" rowData={d?.filas ?? []} columnDefs={ayudar(cols)} tooltipShowDelay={300} defaultColDef={{ resizable: true, sortable: true }} />

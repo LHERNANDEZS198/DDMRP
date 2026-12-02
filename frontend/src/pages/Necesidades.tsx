@@ -13,6 +13,7 @@ import { api, bajar, conProgreso } from '../api'
 import { useYo } from '../Yo'
 import { useEmpresa } from '../Empresa'
 import { GuiaNecesidades } from '../guias'
+import { useDebouncedValue } from '../hooks'
 
 // Fecha y hora de Colombia (UTC-5, sin horario de verano) a partir de un timestamp de la base (UTC; si viene sin zona se toma como UTC)
 const fechaBog = (v: any) => {
@@ -101,7 +102,7 @@ export default function Necesidades() {
   // enlace desde «Qué pedir hoy» del tablero: ?empresa=05&proveedor=<id>&vista=detalle → ese proveedor elegido y la vista de detalle por ítem
   const provUrl = sp.get('proveedor') ?? ''; const vistaUrl = sp.get('vista') ?? ''
   useEffect(() => { if (provUrl) setProvs(provUrl.split(',').filter(Boolean)); if (provUrl || vistaUrl === 'detalle') setTab(1) }, [provUrl, vistaUrl])
-  const [labs, setLabs] = useState<string[]>([]); const [qd, setQd] = useState(qUrl); const [q, setQ] = useState(qUrl)
+  const [labs, setLabs] = useState<string[]>([]); const [qd, setQd] = useState(qUrl); const q = useDebouncedValue(qd)
   const [opcLabs, setOpcLabs] = useState<{ codigo: string; nombre?: string }[]>([])
   const [bajando, setBajando] = useState(false); const [recalculando, setRecalculando] = useState(false)
   const [sel, setSel] = useState<Set<string>>(new Set())      // ítems elegidos para la OC (por proveedor o uno a uno)
@@ -188,7 +189,6 @@ export default function Necesidades() {
   const [histF, setHistF] = useState({ desde: haceDias(30), hasta: '', estado: '', proveedor: '', q: '', creado_por: '' })      // por defecto: últimos 30 días
   const apiDet = useRef<GridApi | null>(null); const apiProv = useRef<GridApi | null>(null)
   useEffect(() => { api('/control/filtros').then(x => setOpcLabs((x.laboratorios ?? x.labs ?? []).filter((l: any) => l.codigo))).catch(() => {}) }, [])
-  useEffect(() => { const t = setTimeout(() => setQ(qd), 400); return () => clearTimeout(t) }, [qd])
   const qs = useMemo(() => {
     const p = new URLSearchParams()
     if (empresa.length) p.set('empresa', empresa.join(','))

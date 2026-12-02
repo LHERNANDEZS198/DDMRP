@@ -1,4 +1,5 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Alert, Autocomplete, Box, Button, Chip, CircularProgress, IconButton, MenuItem, Paper, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material'
 import Refresh from '@mui/icons-material/Refresh'
 import Close from '@mui/icons-material/Close'
@@ -180,26 +181,25 @@ const rango = (a: string, b: string) => { const r: string[] = []; for (let p = a
 export function useFiltros(clave: string) {
   const { lista: empresa } = useEmpresa()
   const empKey = empresa.join(',') || '*'
-  const [op, setOp] = useState<Opciones | null>(null)
-  const [f, setF] = useState<Filtro | null>(null)
-  const [err, setErr] = useState('')
-  const dueno = useRef('')       // de que empresa son los filtros que hay en pantalla
   const LSK = `ddmrp_rep_${clave}_${empKey}`
-  const cargarOpciones = useCallback(() => {
-    if (dueno.current !== empKey) setF(null)
-    api(`/compras/reportes/opciones${empresa.length ? '?empresa=' + empresa.join(',') : ''}`).then((o: Opciones) => {
-      setOp(o)
-      setF(prev => {
-        if (prev && dueno.current === empKey) return prev
-        dueno.current = empKey
-        try { const g = localStorage.getItem(LSK); if (g) return { crit: [], skus: [], canales: [], ...JSON.parse(g), q: '' } } catch { /* sin almacenamiento */ }
-        const hasta = o.periodo_max || ''
-        return { desde: hasta ? restar(hasta, 11) : '', hasta, labs: [], cats: o.categorias.filter(c => c.se_compra).map(c => c.id), accs: [], un: [], q: '', crit: [], skus: [], canales: [] }
-      })
-    }).catch(e => setErr(String(e?.message || e)))
+  // listas de los filtros: en caché por empresa (varias pantallas de reportes comparten la misma consulta)
+  const q = useQuery<Opciones>({ queryKey: ['rep-opciones', empKey], queryFn: () => api(`/compras/reportes/opciones${empresa.length ? '?empresa=' + empresa.join(',') : ''}`) })
+  const op = q.data ?? null
+  // filtros que el usuario ya movio en esta sesion (de la empresa `key`); mientras no mueva nada se usan los guardados o los de la primera vez
+  const [editado, setEditado] = useState<{ key: string; f: Filtro } | null>(null)
+  const inicial = useMemo<Filtro | null>(() => {
+    if (!op) return null
+    try { const g = localStorage.getItem(LSK); if (g) return { crit: [], skus: [], canales: [], ...JSON.parse(g), q: '' } } catch { /* sin almacenamiento */ }
+    const hasta = op.periodo_max || ''
+    return { desde: hasta ? restar(hasta, 11) : '', hasta, labs: [], cats: op.categorias.filter(c => c.se_compra).map(c => c.id), accs: [], un: [], q: '', crit: [], skus: [], canales: [] }
+  }, [op, LSK])
+  const f: Filtro | null = editado?.key === empKey ? editado.f : inicial
+  const setF = useCallback((nf: Filtro) => {
+    setEditado({ key: empKey, f: nf })
+    try { localStorage.setItem(LSK, JSON.stringify(nf)) } catch { /* sin almacenamiento */ }
   }, [empKey, LSK])
-  useEffect(cargarOpciones, [cargarOpciones])
-  useEffect(() => { if (f && dueno.current === empKey) try { localStorage.setItem(LSK, JSON.stringify(f)) } catch { /* sin almacenamiento */ } }, [f, LSK, empKey])
+  const err = q.error ? String((q.error as Error)?.message || q.error) : ''
+  const recargarOpciones = useCallback(() => { q.refetch() }, [q.refetch])
   const qs = useMemo(() => {
     if (!f) return ''
     const p = new URLSearchParams()
@@ -214,7 +214,7 @@ export function useFiltros(clave: string) {
     if (f.canales?.length) p.set('canales', f.canales.join(','))
     return p.toString()
   }, [f, empKey])
-  return { op, f, setF, qs, err, recargarOpciones: cargarOpciones }
+  return { op, f, setF, qs, err, recargarOpciones }
 }
 
 /** Selector de SKU exactos (uno o varios): escribe el código o parte de la descripción, elige de la lista y queda el SKU completo como un chip (como laboratorio o categoría).
