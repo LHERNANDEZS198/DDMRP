@@ -43,7 +43,7 @@ const resumen = (r: any) =>
 
 /** `grupo`: 'ddmrp' (maestros de abastecimiento a tiendas) o 'compras' (maestros del area de compras): dos pantallas con la misma tabla. */
 function ConfigTabla({ grupo = 'ddmrp' }: { grupo?: 'ddmrp' | 'compras' }) {
-  const { puede } = useYo(); const pCarga = puede(grupo === 'compras' ? 'cargar_maestros_compras' : 'cargar_maestros'); const pSync = grupo === 'ddmrp' && puede('sincronizar_siesa')
+  const { puede } = useYo(); const pCarga = puede(grupo === 'compras' ? 'cargar_maestros_compras' : 'cargar_maestros'); const pSync = grupo === 'ddmrp' && puede('sincronizar_siesa'); const pItems = puede('sincronizar_siesa')   // «Traer items de Siesa» tambien en los maestros de compras (alli se crea el item_compra de cada item nuevo)
   const [defs, setDefs] = useState<Def[]>([])
   // ?maestro=proveedores&q=900123456 (enlaces desde Necesidades de compra): abre ese maestro ya filtrado por el texto
   const nav = useNavigate()
@@ -216,7 +216,7 @@ function ConfigTabla({ grupo = 'ddmrp' }: { grupo?: 'ddmrp' | 'compras' }) {
       const r = await conProgreso(setMsg, () => api('/admin/sincronizar-items?empresa=' + empG, { method: 'POST' }))
       const a = r[empG] ?? r['05'] ?? r['21'] ?? {}
       setMsg(`Items traídos de Siesa: ${a.items ?? 0} items` + (a.eliminados ? ` (${a.eliminados} viejos eliminados)` : '') + ` · `+ `${a.criterios ?? 0} asignaciones de criterio en ${a.planes ?? 0} criterios`)
-      if (sel === 'items') cargar()
+      if (sel === 'items' || sel === 'items-compras') cargar()
     } catch (x: any) { setMsg('Error: ' + x.message) }
   }
   const traerVentas = async () => {
@@ -351,7 +351,7 @@ function ConfigTabla({ grupo = 'ddmrp' }: { grupo?: 'ddmrp' | 'compras' }) {
         {def?.puede_vaciar && <Tooltip title="Borra TODAS las filas que cumplen los filtros de abajo (sin filtros: el maestro completo), no solo las que ves. Sirve para limpiar y volver a subir.">
           <span><Button color="error" variant="outlined" startIcon={<DeleteSweep />} onClick={vaciar} disabled={!total}>{hayFiltro ? `Eliminar todo lo filtrado (${total.toLocaleString('es-CO')})` : 'Vaciar maestro'}</Button></span></Tooltip>}</>}
         <Box sx={{ flex: 1 }} />
-        {pSync && <Button size="small" startIcon={<CloudSync />} onClick={traerItems} title="Descripción, laboratorio y todos los criterios de items desde Siesa">Traer items de Siesa</Button>}
+        {pItems && <Button size="small" startIcon={<CloudSync />} onClick={traerItems} title="Descripción, laboratorio y todos los criterios de items desde Siesa">Traer items de Siesa</Button>}
         {pSync && <Button size="small" startIcon={<CloudSync />} onClick={traerVentas} title="Ventas por mes desde Siesa, a demanda (es la consulta pesada)">Traer ventas por mes</Button>}
         {pSync && <Button size="small" startIcon={<CloudSync />} onClick={traerTiendas} title="Lee de Siesa las tiendas (código y nombre)">Traer tiendas de Siesa</Button>}
       </Paper>

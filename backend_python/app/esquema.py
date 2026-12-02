@@ -544,7 +544,8 @@ SENTENCIAS_COMPRAS = [
          ('tablero_cache_horas', 6, 'Tablero de compras: horas que se guarda el bloque «Que pedir hoy» (es lo lento: recalcula todas las necesidades) por usuario; 0 = sin cache. El boton Actualizar lo recalcula'),
          ('tablero_top', 30, 'Tablero de compras: cuantas filas muestra cada lista'),
          ('transito_ignorar_dias', 30, 'Buffer del CEDI: las OC con mas de estos dias de atraso frente a su fecha esperada NO cuentan como transito (casi siempre son saldos que no llegan). 0 = contar todas'),
-         ('pedir_en_verde', 0, 'Buffer del CEDI: 1 = tambien se pide cuando el flujo neto esta en zona verde (hasta el tope verde); 0 = solo en amarillo/rojo. Cada proveedor puede tener el suyo')
+         ('pedir_en_verde', 0, 'Buffer del CEDI: 1 = tambien se pide cuando el flujo neto esta en zona verde (hasta el tope verde); 0 = solo en amarillo/rojo. Cada proveedor puede tener el suyo'),
+         ('compras_sin_movimiento', 0, 'Necesidades de compra: 1 = los items de compra activos SIN ventas, inventario ni OC en el CEDI tambien salen (con necesidad 0) para que compras les ponga la cantidad a mano; 0 = solo los que el buffer del CEDI calcula')
        ON CONFLICT DO NOTHING""",
     # el lead time general pasa de 30 a 8 dias (una sola vez: lo que se cambie despues no se pisa)
     "CREATE TABLE IF NOT EXISTS ddmrp.migracion_marca (clave TEXT PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now())",

@@ -27,7 +27,23 @@ CAT_NOM = ("(SELECT CASE WHEN cr.nombre IS NULL THEN ci.criterio_id ELSE ci.crit
 CONSIG_PLAN, CONSIG_CRIT = "007", "0001"
 CONSIG = f"(EXISTS (SELECT 1 FROM ddmrp.item_criterio cn WHERE cn.empresa = s.empresa AND cn.producto_id = s.producto_id AND cn.plan_id = '{CONSIG_PLAN}' AND cn.criterio_id = '{CONSIG_CRIT}'))"
 COMPRABLE = f"COALESCE((SELECT cc.se_compra FROM ddmrp.categoria_compra cc WHERE cc.empresa = s.empresa AND cc.plan_id = '001' AND cc.criterio_id = {CAT_ID}), 1) <> 0"
-CONFIG_DEFECTO = {"pedido_minimo_bloquea": 0.0, "poca_historia_meses": 3.0, "frecuencia_defecto": 15.0}
+CONFIG_DEFECTO = {"pedido_minimo_bloquea": 0.0, "poca_historia_meses": 3.0, "frecuencia_defecto": 15.0, "compras_sin_movimiento": 0.0}
+SIN_MOV = "SIN MOV."   # «zona» de las filas que no vienen del buffer: items de compra sin ventas, inventario ni OC (regla compras_sin_movimiento)
+
+
+def _fuente_cedi() -> str:
+    """Origen de las filas `s` de Necesidades. Con la regla compras_sin_movimiento = Si en una empresa, a las filas del buffer del CEDI (ultima corrida) se suman, SOLO para esa
+    empresa, los items de compra activos que el buffer no trae (sin ventas, inventario ni OC): salen con necesidad 0 para que compras les ponga la cantidad a mano."""
+    ult_emp = "(SELECT max(em.id) FROM ddmrp.ejecucion_motor em WHERE em.estado = 'ok' AND em.empresa = ic0.empresa)"
+    return f"""(SELECT ejecucion_id, empresa, bodega_id, producto_id, frecuencia, unidad_despacho, demanda_calificada, regla_objetivo, condenado, adu, lead_time, inventario, en_transito,
+                flujo_neto, tor, toy_aj, tog_aj, pct_buffer, zona::text AS zona, cantidad_sugerida FROM ddmrp.sugerencias_cedi WHERE ejecucion_id = {ULTIMA}
+              UNION ALL
+              SELECT {ult_emp}, ic0.empresa, ce.bodega_id, ic0.producto_id, NULL::numeric, 1::numeric, 0::numeric, 0, false, 0::numeric, NULL::numeric, 0::numeric, 0::numeric,
+                0::numeric, 0::numeric, 0::numeric, 0::numeric, NULL::numeric, '{SIN_MOV}'::text, 0::numeric
+              FROM ddmrp.item_compra ic0
+              JOIN (SELECT empresa, min(bodega_id) AS bodega_id FROM ddmrp.maestro_cedi GROUP BY empresa) ce ON ce.empresa = ic0.empresa
+              JOIN ddmrp.v_compras_config vc ON vc.empresa = ic0.empresa AND vc.clave = 'compras_sin_movimiento' AND vc.valor >= 1
+              WHERE NOT EXISTS (SELECT 1 FROM ddmrp.sugerencias_cedi x WHERE x.ejecucion_id = {ult_emp} AND x.empresa = ic0.empresa AND x.producto_id = ic0.producto_id))"""
 
 
 def _csv(v: str | None) -> list[str]:
@@ -114,6 +130,8 @@ def _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limite:
     prov_cond = _csv(proveedores)
     with pg.connect() as c:
         cfgs = {e: _config(c, e) for e in (_csv(empresa) or ["05", "21"])}     # cada empresa con sus reglas de compras
+        fuente = _fuente_cedi() if any(v.get("compras_sin_movimiento", 0) >= 1 for v in cfgs.values()) else "ddmrp.sugerencias_cedi"
+        base = base.replace("      FROM ddmrp.sugerencias_cedi s\n      JOIN ddmrp.item_compra ic", f"      FROM {fuente} s\n      JOIN ddmrp.item_compra ic", 1)
         cfg = cfgs[(_csv(empresa) or ["05"])[0]]                                    # la que se muestra en pantalla: la de la empresa elegida (con varias, la primera)
         ej = c.execute(text(f"SELECT id, fecha_calculo FROM ddmrp.ejecucion_motor WHERE id = {ULTIMA} ORDER BY id LIMIT 1")).mappings().first()
         con_prov = " AND ".join(cond + ["ic.proveedor_id IS NOT NULL"] + (["ic.proveedor_id = ANY(:f_prov)"] if prov_cond else []))
@@ -122,7 +140,7 @@ def _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limite:
         filas = [dict(r) for r in c.execute(text(f"{base} WHERE {con_prov} ORDER BY CASE s.zona::text WHEN 'ROJA' THEN 0 WHEN 'AMARILLA' THEN 1 WHEN 'VERDE' THEN 2 ELSE 3 END, s.pct_buffer NULLS FIRST, s.producto_id LIMIT :lim"), {**p, "lim": limite + 1}).mappings()]
         sin_cond = " AND ".join(cond + ["ic.proveedor_id IS NULL"])
         sin = [dict(r) for r in c.execute(text(f"{base} WHERE {sin_cond} ORDER BY s.pct_buffer NULLS FIRST, s.producto_id LIMIT 1000"), p).mappings()]
-        n_sin = c.execute(text(f"SELECT count(*) FROM ddmrp.sugerencias_cedi s JOIN ddmrp.item_compra ic ON ic.empresa = s.empresa AND ic.producto_id = s.producto_id "
+        n_sin = c.execute(text(f"SELECT count(*) FROM {fuente} s JOIN ddmrp.item_compra ic ON ic.empresa = s.empresa AND ic.producto_id = s.producto_id "
                                f"LEFT JOIN ddmrp.compras_cantidad cm ON cm.empresa = s.empresa AND cm.producto_id = s.producto_id "
                                f"LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = s.empresa AND mi.producto_id = s.producto_id WHERE {sin_cond}"), {k: v for k, v in p.items() if k != "mes12"}).scalar()
     truncado = len(filas) > limite
@@ -161,6 +179,7 @@ def _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limite:
             if f["qty_manual"] < f["moq"]: alertas.append(f"Menor que el MOQ ({f['moq']:g})")
         elif f["qty_pedir"] <= 0 and f["qty_buffer"] > 0: alertas.append("Redondeo a 0")
         elif f["subio_moq"]: alertas.append(f"Subió al MOQ ({f['moq']:g})")
+        if f["zona"] == SIN_MOV: alertas.append("Sin movimiento (sin ventas, inventario ni OC): el buffer no calcula, la cantidad se pone a mano")
         f["alertas"] = "; ".join(alertas)
         k = (f["empresa"], f["proveedor_id"], f["sucursal"])
         g = grupos.setdefault(k, {"empresa": f["empresa"], "proveedor_id": f["proveedor_id"], "sucursal": f["sucursal"], "proveedor_nombre": f["proveedor_nombre"],
