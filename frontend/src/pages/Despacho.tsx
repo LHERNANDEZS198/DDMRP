@@ -194,6 +194,17 @@ export default function Despacho() {
       setMsg(`Aprobadas ${sel.length}. Las ves en “Aprobadas”, desde donde puedes devolverlas a pendiente.`); cargar()
     } catch (x: any) { setMsg('Error: ' + x.message) }
   }
+  const reabrir = async () => {
+    const sel = grid?.getSelectedRows() ?? []
+    if (!sel.length) { setMsg('Selecciona filas enviadas'); return }
+    if (!(await confirmar('Devolver a aprobadas', `Se devuelven ${sel.length} fila(s) de ENVIADAS a APROBADAS. Las que ya están en un envío a Siesa (en el BPM, creadas o inciertas) no se tocan. Si la regla de vectorización de un solo uso está activa, la vectorización ya consumida no se restituye.`, { si: 'Sí, devolver a aprobadas' }))) return
+    try {
+      const r = await api('/despacho/reabrir', { method: 'POST', body: JSON.stringify(sel.map((x: any) => ({ ejecucion_id: x.ejecucion_id, producto_id: x.producto_id, bodega_id: x.bodega_id, empresa: x.empresa }))) })
+      setMsg(`Devueltas a aprobadas: ${r.devueltas}` + (r.omitidas ? ` (${r.omitidas} no estaban enviadas)` : '') + (r.envios_cancelados ? ` · ${r.envios_cancelados} envío(s) fallido(s) cancelado(s)` : '')
+        + (r.bloqueadas?.length ? ` · NO se devolvieron ${r.bloqueadas.length} por estar en un envío a Siesa: ${[...new Set<string>(r.bloqueadas.map((b: any) => `${b.referencia} (${b.estado})`))].join(', ')}` : ''))
+      grid?.deselectAll(); cargar()
+    } catch (x: any) { setMsg('Error: ' + x.message) }
+  }
   const devolver = async () => {
     const sel = grid?.getSelectedRows() ?? []
     if (!sel.length) { setMsg('Selecciona filas aprobadas'); return }
@@ -232,7 +243,7 @@ export default function Despacho() {
     const sel = grid?.getSelectedRows() ?? []
     const bodegas = sel.length ? [...new Set<string>(sel.map((x: any) => x.bodega_id))] : (filtrar ? tiendas : null)
     const n = bodegas ? bodegas.length : tot.lista.length
-    if (!(await confirmar('Marcar como enviadas', `Se marcan como ENVIADAS las aprobadas de ${bodegas ? n : 'todas las'} tienda(s).` + (regla ? ` Las que valgan menos de ${cop(minimo)} no se envían.` : '') + ' Quedan fuera de Aprobadas y ya no se pueden devolver.', { si: 'Sí, marcar como enviadas' }))) return
+    if (!(await confirmar('Marcar como enviadas', `Se marcan como ENVIADAS las aprobadas de ${bodegas ? n : 'todas las'} tienda(s).` + (regla ? ` Las que valgan menos de ${cop(minimo)} no se envían.` : '') + (siesa?.listo ? ' OJO: esto solo las marca, NO crea nada en Siesa. Para crear la requisición usa «Enviar a Siesa (BPM)», que ya las marca como enviadas.' : '') + ' Quedan fuera de Aprobadas (las puedes devolver desde «Enviadas» mientras no estén en un envío a Siesa).', { si: 'Sí, marcar como enviadas' }))) return
     try {
       const r = await api('/despacho/marcar-enviadas', { method: 'POST', body: JSON.stringify({ bodegas, empresa }) })
       setMsg(`Marcadas como enviadas: ${r.enviadas} filas de ${r.tiendas} tienda(s)`
@@ -277,6 +288,7 @@ export default function Despacho() {
           <Button size="small" color="warning" startIcon={<HelpOutline />} onClick={() => setGuia(true)}>Estados: qué pasa al correr el motor</Button></Tooltip>
         {pAprobar && ver === 'pendiente' && <Button variant="contained" startIcon={<Check />} onClick={aprobar}>Aprobar seleccionados</Button>}
         {pAprobar && ver === 'aprobada' && <Button variant="outlined" color="warning" startIcon={<Undo />} onClick={devolver}>Devolver a pendiente</Button>}
+        {pAprobar && ver === 'enviada' && <Tooltip title="Devuelve las filas seleccionadas de ENVIADAS a APROBADAS (por ejemplo si se marcaron enviadas antes de mandarlas a Siesa). No se devuelven las que ya están en un envío vivo a Siesa."><Button variant="outlined" color="warning" startIcon={<Undo />} onClick={reabrir}>Devolver a aprobadas</Button></Tooltip>}
         {(pAprobar || pPlano) && ver === 'aprobada' && <Tooltip title="Pasa las aprobadas (las seleccionadas, o las de las tiendas de la corrida) a ENVIADAS sin bajar el plano. Las tiendas bajo el valor mínimo no se envían.">
           <Button variant="contained" color="success" startIcon={<LocalShipping />} onClick={enviar}>Marcar como enviadas</Button></Tooltip>}
         {pPlano && <><TextField size="small" sx={{ width: 320 }} label="Nota del documento" value={notas} onChange={e => setNotas(e.target.value)}

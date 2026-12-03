@@ -236,6 +236,36 @@ def desaprobar(items: list[Clave], user=Depends(requiere("aprobar_despacho"))):
     return {"ok": True, "devueltas": n, "omitidas": len(items) - n}
 
 
+@router.post("/reabrir")
+def reabrir(items: list[Clave], user=Depends(requiere("aprobar_despacho"))):
+    """Vuelta atras de ENVIADA a APROBADA (se marcó enviada por error, o el envío a Siesa falló). NO se reabre una fila que ya está en un envío vivo a Siesa
+    (en el BPM, en revisión, creada, incierta...): se duplicaría el documento. Si el envío quedó en error o rechazado, se CANCELA (ya no se puede reintentar) para que
+    el nuevo envío no choque con él. La vectorización consumida al marcar enviada (regla vectorizacion_un_solo_uso) NO se restituye."""
+    n, bloqueadas, cancelados = 0, [], set()
+    with pg.begin() as c:
+        for it in items:
+            cat = c.execute(text("SELECT categoria FROM ddmrp.maestro_item WHERE producto_id=:p AND (CAST(:em AS text) IS NULL OR empresa = :em) LIMIT 1"), {"p": it.producto_id, "em": it.empresa}).scalar()
+            exigir(user, it.bodega_id, cat, "aprobacion")
+            envios = c.execute(text("""SELECT e.id, e.referencia, e.estado FROM ddmrp.despacho_envio e JOIN ddmrp.despacho_envio_linea l ON l.envio_id = e.id
+                                       WHERE e.ejecucion_id = :e AND l.bodega_id = :b AND l.producto_id = :p AND (CAST(:em AS text) IS NULL OR e.empresa = :em)"""),
+                               {"e": it.ejecucion_id, "b": it.bodega_id, "p": it.producto_id, "em": it.empresa}).all()
+            vivos = [x for x in envios if x[2] not in ("error", "rechazada", "cancelado")]
+            if vivos:
+                bloqueadas.append({"bodega_id": it.bodega_id, "producto_id": it.producto_id, "referencia": vivos[0][1], "estado": vivos[0][2]})
+                continue
+            k = c.execute(text("""UPDATE ddmrp.sugerencias_envio SET estado='APROBADA'::ddmrp.estado_sugerencia
+                                  WHERE ejecucion_id=:e AND producto_id=:p AND bodega_id=:b AND estado='ENVIADA'
+                                    AND (CAST(:em AS text) IS NULL OR empresa = :em)"""),
+                          {"e": it.ejecucion_id, "p": it.producto_id, "b": it.bodega_id, "em": it.empresa}).rowcount
+            n += k
+            if k:
+                cancelados.update(x[0] for x in envios if x[2] in ("error", "rechazada"))
+        for i in cancelados:
+            c.execute(text("UPDATE ddmrp.despacho_envio SET estado='cancelado', mensaje = COALESCE(mensaje, '') || ' · Cancelado: las filas se devolvieron a aprobadas', estado_bpm_fecha = now() WHERE id = :i"), {"i": i})
+    bitacora.evento("aprobacion", bitacora.usuario_de(user), f"Devolvió de enviadas a aprobadas {n} filas", {"devueltas": n, "bloqueadas": len(bloqueadas), "envios_cancelados": sorted(cancelados)})
+    return {"ok": True, "devueltas": n, "omitidas": len(items) - n - len(bloqueadas), "bloqueadas": bloqueadas, "envios_cancelados": len(cancelados)}
+
+
 def tiendas_bajo_minimo(c, eid: int, bodegas: list[str] | None = None, empresa: str | None = None) -> tuple[dict[str, float], float, bool]:
     """Tiendas cuyo despacho APROBADO vale menos que el minimo (regla valor_minimo_envio), a costo promedio. Las tiendas con sin_minimo = 1 en la bitacora quedan exentas.
     Devuelve ({tienda: valor}, minimo, hay_costos). Sin costos cargados o con minimo 0 la regla no se aplica."""

@@ -33,6 +33,8 @@ def estado(envio_id: int, b: EstadoIn):
         r = c.execute(text("SELECT referencia, estado FROM ddmrp.despacho_envio WHERE id = :i"), {"i": envio_id}).mappings().first()
     if not r:
         raise HTTPException(404, "No existe ese envío")
+    if r["estado"] == "cancelado":      # se devolvieron sus filas a aprobadas: un aviso tardio del BPM no lo revive
+        return {"ok": True, "ignorado": "cancelado"}
     if r["estado"] == "creada" and b.estado != "creada":      # lo creado en Siesa no retrocede (llamadas repetidas o tardias del BPM)
         return {"ok": True, "ignorado": "ya estaba creado"}
     extra = {}
@@ -56,6 +58,8 @@ def plano_vigente(envio_id: int):
         raise HTTPException(404, "No existe ese envío")
     if e["estado"] == "creada":
         raise HTTPException(409, "El despacho ya está creado en Siesa")
+    if e["estado"] == "cancelado":
+        raise HTTPException(409, "El despacho fue cancelado en DDMRP: sus filas se devolvieron a aprobadas")
     hoy = siesa_oc.hoy()
     plano, _ = plano_de(envio_id, hoy)
     with pg.begin() as c:

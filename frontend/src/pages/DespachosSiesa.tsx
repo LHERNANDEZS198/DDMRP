@@ -8,7 +8,7 @@ import { api } from '../api'
 const ESTADO: Record<string, { txt: string; color: 'default' | 'info' | 'warning' | 'success' | 'error' }> = {
   borrador: { txt: 'Borrador', color: 'default' }, en_bpm: { txt: 'En el BPM', color: 'info' }, en_revision: { txt: 'En revisión', color: 'warning' },
   aprobada: { txt: 'Aprobado', color: 'info' }, rechazada: { txt: 'Rechazado', color: 'error' }, creada: { txt: 'Creado en Siesa', color: 'success' },
-  error: { txt: 'Error', color: 'error' }, incierta: { txt: 'Incierto', color: 'warning' },
+  error: { txt: 'Error', color: 'error' }, cancelado: { txt: 'Cancelado', color: 'default' }, incierta: { txt: 'Incierto', color: 'warning' },
 }
 const EN_CURSO = ['borrador', 'en_bpm', 'en_revision', 'aprobada']
 
