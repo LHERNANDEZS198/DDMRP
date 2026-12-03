@@ -54,6 +54,7 @@ export default function Tablero() {
   const [err, setErr] = useState('')
   const [cargando, setCargando] = useState(false)
   const { lista: empresa } = useEmpresa()      // selector de empresa de la barra
+  useEffect(() => { const antes = document.title; document.title = 'Tablero Compras'; return () => { document.title = antes } }, [])
   const cargar = (fresco = false) => {
     setCargando(true); setErr('')
     api(`/compras/tablero?${new URLSearchParams({ ...(fresco ? { fresco: '1' } : {}), ...(empresa.length ? { empresa: empresa.join(',') } : {}) })}`).then(setD).catch(e => setErr(String(e?.message || e))).finally(() => setCargando(false))
