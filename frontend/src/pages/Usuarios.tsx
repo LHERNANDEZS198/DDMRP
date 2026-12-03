@@ -108,8 +108,6 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Typography variant="body2" color="text.secondary">Entras con ese perfil sin pasar por reloj. Arriba verás un aviso con el botón para volver a tu usuario; la sesión de prueba dura 2 horas.</Typography>
-            <TextField size="small" label="Solicitante en Siesa" value={ed?.solicitante ?? ''} onChange={e => setEd(x => ({ ...x!, solicitante: e.target.value.toUpperCase().slice(0, 5) }))}
-              helperText="Código del tercero que va como solicitante en los despachos y planos que arma esta persona (máx. 5). Vacío = usa el de la empresa (Reglas → Envío a Siesa por el BPM)." />
             <TextField select size="small" label="Perfil" value={vc?.perfil_id ?? ''} onChange={e => setVc(x => ({ ...x!, perfil_id: e.target.value }))}>
               {perfiles.map(p => <MenuItem key={p.perfil_id} value={p.perfil_id}>{p.nombre}</MenuItem>)}
             </TextField>
@@ -145,6 +143,8 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
             <TextField size="small" label="Nombre" value={ed?.nombre ?? ''} onChange={e => setEd(x => ({ ...x!, nombre: e.target.value }))} />
             <TextField size="small" label="Correo" type="email" value={ed?.email ?? ''} onChange={e => setEd(x => ({ ...x!, email: e.target.value }))}
               helperText="Aquí le llegan los avisos de sus órdenes de compra (creada, rechazada, fallas de Siesa). Varios, separados por ;" />
+            <TextField size="small" label="Solicitante en Siesa" value={ed?.solicitante ?? ''} onChange={e => setEd(x => ({ ...x!, solicitante: e.target.value.toUpperCase().slice(0, 5) }))}
+              helperText="Código del tercero que va como solicitante en los despachos y planos que arma esta persona (máx. 5). Vacío = usa el de la empresa (Reglas → Envío a Siesa por el BPM)." />
             <TextField select size="small" label="Perfil" value={ed?.perfil_id ?? ''} onChange={e => setEd(x => ({ ...x!, perfil_id: e.target.value }))}
               helperText={perfilSel ? [perfilSel.descripcion, NIVELES[perfilSel.nivel]].filter(Boolean).join(' · ') : ''}>
               {perfiles.map(p => <MenuItem key={p.perfil_id} value={p.perfil_id}>{p.nombre}</MenuItem>)}
