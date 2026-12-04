@@ -80,6 +80,27 @@ _CACHE_FILTROS: dict = {}      # opciones de los filtros por (corrida, permisos)
 _CACHE_TTL = 300
 
 
+@router.get("/items")
+def buscar_items(buscar: str = "", empresa: str | None = None, user=Depends(usuario_actual)):
+    """Sugerencias para el campo «Item (código o nombre)»: los items de la última corrida que el usuario puede ver, con el código EXACTO y los que empiezan por el texto primero.
+    El filtro de las pantallas sigue siendo el texto (q); esto solo ayuda a completarlo."""
+    b = (buscar or "").strip()
+    if len(b) < 2:
+        return []
+    w, p = filtro_sql_permisos(user)
+    p = {**p, "b": f"%{b}%", "ex": b, "pre": f"{b}%"}
+    emp = _csv(empresa)
+    cond_emp = ""
+    if emp:
+        cond_emp = " AND s.empresa = ANY(:emp_sug)"; p["emp_sug"] = emp
+    with pg.connect() as c:
+        filas = c.execute(text(f"""SELECT s.producto_id AS id, min(mi.descripcion) AS descripcion {FROM}
+                                   WHERE s.ejecucion_id = {ULTIMA} AND {w} AND {solo_activos('s')} AND {cond_cedi('s')}{cond_emp}
+                                     AND (s.producto_id ILIKE :b OR mi.descripcion ILIKE :b)
+                                   GROUP BY s.producto_id ORDER BY (s.producto_id = :ex) DESC, (s.producto_id ILIKE :pre) DESC, s.producto_id LIMIT 30"""), p).mappings().all()
+    return [dict(r) for r in filas]
+
+
 @router.get("/filtros")
 def filtros(user=Depends(usuario_actual)):
     w, p = filtro_sql_permisos(user)

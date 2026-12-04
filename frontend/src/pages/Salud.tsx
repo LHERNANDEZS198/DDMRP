@@ -7,7 +7,8 @@ import { api, bajar } from '../api'
 import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import { useEmpresa } from '../Empresa'
 import { ayudar } from '../ayuda'
-import { useDebouncedValue, useDocumentTitle, useConsulta, useControlFiltros, useErrorDe } from '../hooks'
+import { useDebouncedValue, useDocumentTitle, useConsulta, useControlFiltros, useErrorDe, useFiltrosOp } from '../hooks'
+import ItemBuscador from '../ItemBuscador'
 
 const COLOR_ABC: Record<string, string> = { I: '#1565c0', A: '#2e7d32', B: '#f9a825', C: '#9e9e9e', N: '#00acc1', D: '#6d4c41', S: '#8e24aa' }
 const TIPS: Record<string, string> = {
@@ -31,8 +32,9 @@ const M = (v: number) => Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString('es-CO', 
 export default function Salud() {
   useDocumentTitle('Salud del inventario')
   const [criterio, setCriterio] = useState('margen'); const [meses, setMeses] = useState(12)
-  const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>([]); const [labs, setLabs] = useState<string[]>([])
-  const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([]); const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)
+  const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [fop, setFop] = useFiltrosOp(); const { bodegas, labs, plan, crit } = fop
+  const setBodegas = (v: string[]) => setFop({ bodegas: v }); const setLabs = (v: string[]) => setFop({ labs: v }); const setPlan = (v: string) => setFop({ plan: v }); const setCrit = (v: string[]) => setFop({ crit: v })
+  const qd = fop.q; const setQd = (v: string) => setFop({ q: v }); const q = useDebouncedValue(qd)
   const [zonas, setZonas] = useState<string[]>([]); const [diag, setDiag] = useState<string[]>([])
   const { opc, error: errOpc } = useControlFiltros({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
   const [bajando, setBajando] = useState(false)
@@ -125,7 +127,7 @@ export default function Salud() {
           {plan && <Autocomplete multiple size="small" limitTags={2} sx={{ minWidth: 220, flex: '2 1 220px' }} options={valores.map((v: any) => v.id)} value={crit}
             getOptionLabel={(o: string) => valores.find((v: any) => v.id === o)?.nombre ?? o} onChange={(_, v) => setCrit(v)} renderInput={p => <TextField {...p} label="Valores" />} />}
         </>}
-        <TextField size="small" label="Item (código o nombre)" value={qd} onChange={e => setQd(e.target.value)} sx={{ minWidth: 190, flex: '1 1 190px' }} />
+        <ItemBuscador valor={qd} onChange={setQd} sx={{ minWidth: 190, flex: '1 1 190px' }} />
       </Paper>
       </Plegable>
       {err && <Typography color="error" variant="body2">{err}</Typography>}

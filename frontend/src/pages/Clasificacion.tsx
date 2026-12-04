@@ -16,7 +16,8 @@ import { confirmar } from '../alertas'
 import { GuiaClasificacion } from '../guias'
 import { useEmpresa } from '../Empresa'
 import { BotonSolicitar } from '../Solicitudes'
-import { useDocumentTitle, useConsulta, useControlFiltros, useErrorDe } from '../hooks'
+import { useDocumentTitle, useConsulta, useControlFiltros, useErrorDe, useFiltrosOp, leerFiltrosOp } from '../hooks'
+import ItemBuscador from '../ItemBuscador'
 
 const COLOR_ABC: Record<string, string> = { I: '#1565c0', A: '#2e7d32', B: '#f9a825', C: '#9e9e9e', N: '#00acc1', D: '#6d4c41', S: '#8e24aa' }   // I azul; N cian para no confundirse
 const NOMBRE_ABC: Record<string, string> = {
@@ -39,12 +40,12 @@ export default function Clasificacion() {
   const [corteA, setCorteA] = useState(g0?.corteA ?? 80); const [corteB, setCorteB] = useState(g0?.corteB ?? 95)
   const [metodo, setMetodo] = useState<'pareto' | 'percentil'>(g0?.metodo ?? 'pareto')   // pareto: A/B/C por % acumulado · percentil: I/A/B/C por posición (límites inferiores)
   const [pI, setPI] = useState(g0?.pI ?? 93); const [pA, setPA] = useState(g0?.pA ?? 75); const [pB, setPB] = useState(g0?.pB ?? 50)
-  const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>(g0?.bodegas ?? []); const [labs, setLabs] = useState<string[]>(g0?.labs ?? [])
+  const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [fop, setFop] = useFiltrosOp(); const { bodegas, labs } = fop; const setBodegas = (v: string[]) => setFop({ bodegas: v }); const setLabs = (v: string[]) => setFop({ labs: v })
   const [fc, setFc] = useState<{ plan: string; vals: string[] }[]>(g0?.fc?.length ? g0.fc : [{ plan: '', vals: [] }])   // filtros por criterio de items: planes distintos se combinan (Y), valores del mismo plan (O)
   const [agrupar, setAgrupar] = useState(g0?.agrupar ?? ''); const [dentro, setDentro] = useState(!!g0?.dentro); const [soloCon, setSoloCon] = useState(!!g0?.soloCon)   // soloCon: excluir items sin valor en los criterios elegidos
      // vista por dentro de un criterio; dentro = ABC recalculado en cada grupo
   const [indInv, setIndInv] = useState(!!g0?.indInv)   // indicadores de inventario (estado hoy, sobran/faltan, GMROI, rotación, días…): apagado por defecto para no saturar
-  const [q, setQ] = useState(g0?.q ?? ''); const [qd, setQd] = useState(g0?.q ?? '')
+  const [q, setQ] = useState(g0?.q ?? leerFiltrosOp().q); const [qd, setQdLocal] = useState(g0?.q ?? leerFiltrosOp().q); const setQd = (v: string) => { setQdLocal(v); setFop({ q: v }) }
   const [abc, setAbc] = useState<string[]>(g0?.abc ?? []); const [xyz, setXyz] = useState<string[]>(g0?.xyz ?? [])
   const { opc, error: errOpc } = useControlFiltros({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
   const [bajando, setBajando] = useState(false)
@@ -221,7 +222,7 @@ export default function Clasificacion() {
         </>}
         {planes.length > 0 && <Tooltip placement="top" title="Deja fuera los items que no tienen valor en los criterios elegidos (los que salen como (sin valor)). El Excel también trae una columna por cada criterio elegido."><FormControlLabel sx={{ mr: 0 }} control={<Checkbox size="small" checked={soloCon} onChange={e => setSoloCon(e.target.checked)} />} label="Excluir items sin esa clasificación" /></Tooltip>}
         <Tooltip placement="top" title="Agrega las columnas de inventario: Estado hoy (zona del buffer), Tiendas por zona, Sobran/Faltan, GMROI, rotación, días de inventario, % sin stock y días de historia. Apagado para no saturar la tabla; el Excel siempre las trae."><FormControlLabel sx={{ mr: 0 }} control={<Checkbox size="small" checked={indInv} onChange={e => setIndInv(e.target.checked)} />} label="Incluir indicadores de inventario" /></Tooltip>
-        <TextField size="small" label="Item (código o nombre)" value={qd} onChange={e => setQd(e.target.value)} sx={{ minWidth: 190, flex: '1 1 190px' }} />
+        <ItemBuscador valor={qd} onChange={setQd} sx={{ minWidth: 190, flex: '1 1 190px' }} />
       </Paper></Collapse>
       {!valido && <Typography color="error" variant="body2">Los cortes deben cumplir 0 &lt; A &lt; B ≤ 100.</Typography>}
       {err && <Typography color="error" variant="body2">{err}</Typography>}

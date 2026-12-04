@@ -5,7 +5,8 @@ import Tabla from '../Tabla'
 import { api, bajar } from '../api'
 import { useEmpresa } from '../Empresa'
 import AvisoInfo from '../AvisoInfo'
-import { useDebouncedValue, useDocumentTitle, useConsulta, useErrorDe } from '../hooks'
+import { useDebouncedValue, useDocumentTitle, useConsulta, useErrorDe, useFiltrosOp } from '../hooks'
+import ItemBuscador from '../ItemBuscador'
 
 const hoy = () => new Date().toISOString().slice(0, 10)
 const hace = (d: number) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10)
@@ -36,8 +37,9 @@ export default function Lanzamientos() {
   useDocumentTitle('Lanzamientos')
   const [desde, setDesde] = useState(hace(30)); const [hasta, setHasta] = useState(hoy())
   const [tipo, setTipo] = useState(''); const [minDias, setMinDias] = useState(0); const { una: empresa } = useEmpresa()
-  const [labs, setLabs] = useState<string[]>([]); const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([])
-  const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)
+  const [fop, setFop] = useFiltrosOp(); const { labs, plan, crit } = fop
+  const setLabs = (v: string[]) => setFop({ labs: v }); const setPlan = (v: string) => setFop({ plan: v }); const setCrit = (v: string[]) => setFop({ crit: v })
+  const qd = fop.q; const setQd = (v: string) => setFop({ q: v }); const q = useDebouncedValue(qd)
   const [bajando, setBajando] = useState(false)
 
   const { datos: opcD, error: errOpc } = useConsulta<any>(['lanzamientos-filtros'], '/lanzamientos/filtros', { staleTime: 5 * 60_000 })
@@ -84,7 +86,7 @@ export default function Lanzamientos() {
           {plan && <Autocomplete multiple size="small" limitTags={2} sx={{ minWidth: 220, flex: '2 1 220px' }} options={valores.map((v: any) => v.id)} value={crit}
             getOptionLabel={(o: string) => valores.find((v: any) => v.id === o)?.nombre ?? o} onChange={(_, v) => setCrit(v)} renderInput={p => <TextField {...p} label="Valores" />} />}
         </>}
-        <TextField size="small" label="Item (código o nombre)" value={qd} onChange={e => setQd(e.target.value)} sx={{ minWidth: 200, flex: '1 1 200px' }} />
+        <ItemBuscador valor={qd} onChange={setQd} sx={{ minWidth: 200, flex: '1 1 200px' }} />
       </Paper>
       {err && <Typography color="error" variant="body2">{err}</Typography>}
       <Typography variant="caption" color="text.secondary">{d.truncado ? `Mostrando ${d.filas.length.toLocaleString()} de ${d.total.toLocaleString()} eventos; filtra o baja el Excel` : `${d.total.toLocaleString()} eventos`} · solo items activos</Typography>

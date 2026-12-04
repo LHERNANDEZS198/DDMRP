@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from './api'
 
@@ -52,4 +52,33 @@ export function useControlFiltros<B extends Record<string, unknown>>(base: B) {
 export function useErrorDe(clave: string): [string, (m: string) => void] {
   const [e, setE] = useState<{ clave: string; msg: string } | null>(null)
   return [e?.clave === clave ? e.msg : '', (msg: string) => setE({ clave, msg })]
+}
+
+
+// ---------- filtros compartidos entre las pantallas operativas (Dashboard, Salud, Clasificación, Necesidades, Control, Lanzamientos) ----------
+// Tienda, laboratorio y criterio de items se conservan al moverte de una pantalla a otra (y al recargar, como los de los reportes). El texto del item
+// se conserva solo mientras la pestaña siga abierta: un item suelto olvidado de otro día daría una pantalla vacía sin explicación.
+export type FiltrosOp = { bodegas: string[]; labs: string[]; plan: string; crit: string[]; q: string }
+const FOP0: FiltrosOp = { bodegas: [], labs: [], plan: '', crit: [], q: '' }
+const LSK_FOP = 'ddmrp_filtros_op'
+let fop: FiltrosOp = (() => { try { const g = localStorage.getItem(LSK_FOP); if (g) return { ...FOP0, ...JSON.parse(g), q: '' } } catch { /* sin almacenamiento */ } return FOP0 })()
+const suscritos = new Set<() => void>()
+const mismo = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+function aplicarFop(p: Partial<FiltrosOp>, avisar: boolean) {
+  const nuevo = { ...fop, ...p }
+  if (mismo(nuevo, fop)) return
+  fop = nuevo
+  try { const { q: _q, ...resto } = fop; localStorage.setItem(LSK_FOP, JSON.stringify(resto)) } catch { /* sin almacenamiento */ }
+  if (avisar) suscritos.forEach(f => f())
+}
+/** Cambia filtros compartidos sin avisar a nadie: solo para fijar el punto de partida (enlace con ?tienda=, restauración) antes del primer render. */
+export const fijarFiltrosOp = (p: Partial<FiltrosOp>) => aplicarFop(p, false)
+export const leerFiltrosOp = () => fop
+const cambiarFop = (p: Partial<FiltrosOp>) => aplicarFop(p, true)
+const limpiarFop = () => aplicarFop({ ...FOP0 }, true)
+const suscribirFop = (cb: () => void) => { suscritos.add(cb); return () => { suscritos.delete(cb) } }
+const leerFop = () => fop
+export function useFiltrosOp(): [FiltrosOp, (p: Partial<FiltrosOp>) => void, () => void] {
+  const f = useSyncExternalStore(suscribirFop, leerFop)
+  return [f, cambiarFop, limpiarFop]
 }

@@ -13,7 +13,8 @@ import { api, bajar, conProgreso } from '../api'
 import { useYo } from '../Yo'
 import { useEmpresa } from '../Empresa'
 import { GuiaNecesidades } from '../guias'
-import { useDebouncedValue, useDocumentTitle, useEvento, useConsulta, useControlFiltros } from '../hooks'
+import { useDebouncedValue, useDocumentTitle, useEvento, useConsulta, useControlFiltros, useFiltrosOp, leerFiltrosOp } from '../hooks'
+import ItemBuscador from '../ItemBuscador'
 
 // Fecha y hora de Colombia (UTC-5, sin horario de verano) a partir de un timestamp de la base (UTC; si viene sin zona se toma como UTC)
 const fechaBog = (v: any) => {
@@ -105,7 +106,8 @@ function NecesidadesPantalla() {
   const [provs, setProvs] = useState<string[]>(() => provUrl.split(',').filter(Boolean)); const [cats, setCats] = useState<string[]>([]); const [zonas, setZonas] = useState<string[]>([])
   // el enlace del BPM trae la empresa de la OC (?empresa=21): se pone en el selector de la barra al abrir, para no depender de la que hubiera elegida antes
   useEffect(() => { if (empUrl && empresasOk.includes(empUrl)) setEmpresa(empUrl) }, [empUrl])
-  const [labs, setLabs] = useState<string[]>([]); const [qd, setQd] = useState(qUrl); const q = useDebouncedValue(qd)
+  const [fop, setFop] = useFiltrosOp(); const labs = fop.labs; const setLabs = (v: string[]) => setFop({ labs: v })
+  const [qd, setQdLocal] = useState(qUrl || leerFiltrosOp().q); const setQd = (v: string) => { setQdLocal(v); setFop({ q: v }) }; const q = useDebouncedValue(qd)
   const { opc: opcFiltros } = useControlFiltros({})
   const opcLabs = useMemo<{ codigo: string; nombre?: string }[]>(() => (opcFiltros.laboratorios ?? opcFiltros.labs ?? []).filter((l: any) => l.codigo), [opcFiltros])
   const [bajando, setBajando] = useState(false); const [recalculando, setRecalculando] = useState(false)
@@ -462,7 +464,7 @@ function NecesidadesPantalla() {
           getOptionLabel={(c: string) => { const l = opcLabs.find(x => x.codigo === c); return l?.nombre ? `${c} · ${l.nombre}` : c }} onChange={setLabs} />
         <AutoMulti ayuda="Zona del buffer del CEDI: roja es lo más urgente" label="Zona" value={zonas} sx={{ minWidth: 170, flex: '0 1 200px' }} options={ZONAS} getOptionLabel={(c: string) => c} onChange={setZonas} />
         <Tooltip title="Busca por SKU o por parte del nombre" placement="top-start" disableInteractive enterDelay={600}>
-          <TextField size="small" label="Item o descripción" value={qd} onChange={e => setQd(e.target.value)} sx={{ width: 200 }} /></Tooltip>
+          <ItemBuscador valor={qd} onChange={setQd} label="Item o descripción" sx={{ width: 200 }} /></Tooltip>
         <Tooltip title="Apagado: solo lo que el buffer pide comprar. Encendido: también trae los ítems comprables que hoy no se necesitan (0 a pedir)" placement="top" disableInteractive enterDelay={600}>
           <FormControlLabel sx={{ ml: .5, mr: 0 }} control={<Switch size="small" checked={verTodos} onChange={e => setVerTodos(e.target.checked)} />} label={<Typography variant="body2">Incluir ítems sin necesidad</Typography>} /></Tooltip>
         {hayFiltro ? <Button size="small" onClick={() => { setProvs([]); setCats([]); setLabs([]); setZonas([]); setQd(''); setVerTodos(false) }}>Quitar filtros</Button> : null}

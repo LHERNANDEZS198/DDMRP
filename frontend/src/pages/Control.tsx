@@ -1,5 +1,5 @@
 import Plegable from '../Plegable'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useRef } from 'react'
 import Tabla from '../Tabla'
 import { ColDef, ICellRendererParams } from 'ag-grid-community'
 import { Autocomplete, Box, Button, Card, CardActionArea, Checkbox, Chip, FormControlLabel, MenuItem, Paper, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material'
@@ -11,7 +11,8 @@ import { AYUDA, ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
 import Calculando from '../Calculando'
 import { BotonSolicitar } from '../Solicitudes'
-import { useDocumentTitle, useControlFiltros } from '../hooks'
+import { useDocumentTitle, useControlFiltros, fijarFiltrosOp, leerFiltrosOp, useFiltrosOp } from '../hooks'
+import ItemBuscador from '../ItemBuscador'
 
 const COLOR: Record<string, string> = { ROJA: '#c62828', AMARILLA: '#f9a825', VERDE: '#2e7d32', EXCESO: '#1565c0', NO_APLICA: '#9e9e9e' }
 const HEAT: Record<string, string> = { R: '#E8B9B7', A: '#FFC000', V: '#92D050', E: '#4792DC', N: '#D9D9D9' }   // mismos colores del Excel de control
@@ -123,9 +124,20 @@ export default function Control() {
   const tiendaUrl = sp.get('tienda') ?? '', itemUrl = sp.get('item') ?? ''
   const { lista: empG } = useEmpresa()
   const guardado = useMemo(() => (tiendaUrl || itemUrl) ? null : leerEstado<{ f: F; nivel: Nivel; q: string }>('control'), [])   // recarga del switch «Ver solo CEDI»: se conservan los filtros
-  const [f0, setF] = useState<F>(() => guardado ? { ...VACIO, ...guardado.f } : ({ ...VACIO, bodegas: tiendaUrl ? [tiendaUrl] : [], q: itemUrl }))
+  const [f0Propio, setPropio] = useState<F>(() => {
+    const i: F = guardado ? { ...VACIO, ...guardado.f } : ({ ...VACIO, bodegas: tiendaUrl ? [tiendaUrl] : [], q: itemUrl })
+    if (guardado || tiendaUrl || itemUrl) fijarFiltrosOp({ bodegas: i.bodegas, labs: i.labs, plan: i.plan, crit: i.crit, q: i.q })      // el punto de partida (enlace o recarga de «Ver solo CEDI») manda sobre lo compartido
+    return i
+  })
+  const [fop, setFop] = useFiltrosOp()      // tienda, laboratorio, criterio e item se comparten con las demás pantallas
+  const f0 = useMemo<F>(() => ({ ...f0Propio, bodegas: fop.bodegas, labs: fop.labs, plan: fop.plan, crit: fop.crit, q: fop.q }), [f0Propio, fop])
+  const f0Ref = useRef(f0); f0Ref.current = f0
+  const setF = (u: F | ((x: F) => F)) => {
+    const nx = typeof u === 'function' ? u(f0Ref.current) : u
+    f0Ref.current = nx; setPropio(nx); setFop({ bodegas: nx.bodegas, labs: nx.labs, plan: nx.plan, crit: nx.crit, q: nx.q })
+  }
   const f = useMemo<F>(() => ({ ...f0, empresa: empG }), [f0, empG.join()])
-  const [qTxt, setQTxt] = useState(guardado ? guardado.q : itemUrl)
+  const [qTxt, setQTxt] = useState(guardado ? guardado.q : itemUrl || leerFiltrosOp().q)
   const [nivel, setNivel] = useState<Nivel>(guardado ? guardado.nivel : tiendaUrl || itemUrl ? 'detalle' : 'empresa')
   useEffect(() => { guardarEstado('control', { f: f0, nivel, q: qTxt }) }, [f0, nivel, qTxt])
   const { opc, error: errOpc, cargando: opcCargando } = useControlFiltros({ tiendas: [], laboratorios: [], dias: [], empresas: [], criterios: [], ejecucion: null })
@@ -351,7 +363,7 @@ export default function Control() {
             getOptionLabel={(o: string) => critNombre(f.plan, o)} onChange={(_, v) => setF(x => ({ ...x, crit: v }))}
             renderInput={p => <TextField {...p} label="Valores" />} />}
         </>}
-        <TextField size="small" label="Item (código o nombre)" value={qTxt} onChange={e => setQTxt(e.target.value)} sx={{ minWidth: 200, flex: '1 1 200px' }} />
+        <ItemBuscador valor={qTxt} onChange={setQTxt} sx={{ minWidth: 200, flex: '1 1 200px' }} />
         <TextField select size="small" label="DIA" value={f.dia} onChange={e => setF(x => ({ ...x, dia: e.target.value }))} sx={{ width: 100 }}
           slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
           <option value="">Todos</option>{opc.dias.map((d: number) => <option key={d} value={d}>{d}</option>)}

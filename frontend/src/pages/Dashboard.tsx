@@ -7,7 +7,8 @@ import { api } from '../api'
 import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import { ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
-import { useDebouncedValue, useDocumentTitle, useConsulta, useControlFiltros } from '../hooks'
+import { useDebouncedValue, useDocumentTitle, useConsulta, useControlFiltros, useFiltrosOp } from '../hooks'
+import ItemBuscador from '../ItemBuscador'
 
 const num = (p: any) => p.value == null ? '' : Number(p.value).toLocaleString('es-CO', { maximumFractionDigits: 2 })
 const COP = (p: any) => p.value == null ? '' : '$' + Math.round(p.value).toLocaleString('es-CO')
@@ -49,8 +50,9 @@ export default function Dashboard() {
   useDocumentTitle('Alertas')
   const [zona, setZona] = useState('ROJA')   // zona cuya lista se ve abajo (clic en una tarjeta)
   const { opc } = useControlFiltros({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
-  const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>([]); const [labs, setLabs] = useState<string[]>([])
-  const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([]); const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)
+  const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [fop, setFop] = useFiltrosOp(); const { bodegas, labs, plan, crit } = fop
+  const setBodegas = (v: string[]) => setFop({ bodegas: v }); const setLabs = (v: string[]) => setFop({ labs: v }); const setPlan = (v: string) => setFop({ plan: v }); const setCrit = (v: string[]) => setFop({ crit: v })
+  const qd = fop.q; const setQd = (v: string) => setFop({ q: v }); const q = useDebouncedValue(qd)
   // los filtros se resuelven en el servidor (mismos que Control DDMRP) y valen para las tarjetas y para la lista
   const qs = useMemo(() => {
     const p = new URLSearchParams()
@@ -80,7 +82,7 @@ export default function Dashboard() {
           {plan && <Autocomplete multiple size="small" limitTags={2} sx={{ minWidth: 220, flex: '2 1 220px' }} options={valores.map((v: any) => v.id)} value={crit}
             getOptionLabel={(o: string) => valores.find((v: any) => v.id === o)?.nombre ?? o} onChange={(_, v) => setCrit(v)} renderInput={p => <TextField {...p} label="Valores" />} />}
         </>}
-        <TextField size="small" label="Item (código o nombre)" value={qd} onChange={e => setQd(e.target.value)} sx={{ minWidth: 190, flex: '1 1 190px' }} />
+        <ItemBuscador valor={qd} onChange={setQd} sx={{ minWidth: 190, flex: '1 1 190px' }} />
         {hayFiltro && <Chip size="small" label="Quitar filtros" onClick={() => { setEmpresa([]); setBodegas([]); setLabs([]); setPlan(''); setCrit([]); setQd('') }} />}
       </Paper>
       <Paper variant="outlined" sx={{ flexShrink: 0, px: 1.5, py: 1, bgcolor: 'action.hover' }}>
