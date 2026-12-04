@@ -103,7 +103,7 @@ def _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limite:
     tiendas AS (   -- inventario de todas las tiendas de la empresa (sin el CEDI) en la ultima corrida
       SELECT e.empresa, e.producto_id, sum(e.inventario) AS inv FROM ddmrp.sugerencias_envio e
       WHERE e.ejecucion_id = {ULTIMA} AND NOT EXISTS (SELECT 1 FROM ddmrp.maestro_cedi mc WHERE mc.empresa = e.empresa AND mc.bodega_id = e.bodega_id)
-      GROUP BY 1, 2))
+      GROUP BY 1, 2)
       SELECT s.empresa, s.bodega_id, s.producto_id, mi.descripcion, COALESCE(mi.categoria, '') AS lab_cod, lb.nombre AS lab_nombre, {CAT_NOM} AS categoria, {CONSIG} AS consignacion,
              ic.proveedor_id, ic.sucursal, pv.nombre AS proveedor_nombre, COALESCE(pv.activo, 1) AS prov_activo, COALESCE(pv.redondeo, 'arriba') AS redondeo,
              pv.pedido_minimo::float8 AS pedido_minimo,
