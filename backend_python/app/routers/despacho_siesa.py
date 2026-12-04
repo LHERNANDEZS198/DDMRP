@@ -26,6 +26,7 @@ from ..config import settings
 from ..db import pg
 from ..plano_siesa import MESES, armar_plano_rit, co_derivado, referencia_envio
 from ..reglas_empresa import param
+from ..rec_despacho import rec_primero
 from ..security import exigir, requiere
 from .despacho import ACTIVO, CON_CEDI, SIN_ENVIO, consumir_vectorizacion, tiendas_bajo_minimo
 
@@ -253,7 +254,11 @@ def enviar(req: EnviarReq, user=Depends(requiere("descargar_planos"))):
         tiendas = sorted({r[0] for r in rows})
         for b in tiendas:
             exigir(user, b, None, "aprobacion")
-        costos = dict(c.execute(text("SELECT producto_id, costo FROM ddmrp.costo_item WHERE empresa = :e AND producto_id = ANY(:p)"), {"e": req.empresa, "p": sorted({r[1] for r in rows})}).all())
+        sin_rec = {r[1] for r in rows}
+        rows, rec_usados = rec_primero(c, req.empresa, rows)      # regla despacho_rec_primero: el REC con stock sale antes que el original
+        costos = dict(c.execute(text("SELECT producto_id, costo FROM ddmrp.costo_item WHERE empresa = :e AND producto_id = ANY(:p)"), {"e": req.empresa, "p": sorted({r[1] for r in rows} | set(rec_usados.values()) | sin_rec)}).all())
+        for rid, o in rec_usados.items():      # un REC sin costo propio vale lo que su original
+            if not costos.get(rid): costos[rid] = costos.get(o)
         por_archivo = int(param(c, "despacho_archivos", req.empresa, 1) or 1) == 2
         grupos = {b: [r for r in rows if r[0] == b] for b in tiendas} if por_archivo else {None: rows}
         base = req.nota.strip() if req.nota and req.nota.strip() else f"ABASTECIMIENTO DEL {hoy.day} DE {MESES[hoy.month - 1]}" + (f" DÍA {req.dia}" if req.dia else "")

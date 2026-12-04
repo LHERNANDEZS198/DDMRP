@@ -15,7 +15,7 @@ const grupos: [string, string[]][] = [
   ['Qué entra al flujo neto y a lo sugerido', ['incluir_transito', 'restar_demanda_calificada', 'sumar_vectorizacion', 'vectorizacion_en_adu', 'vectorizacion_un_solo_uso']],
   ['Inventario del CEDI (cuando no alcanza)', ['cedi_solo_ubicaciones_validas', 'cedi_regla_reparto']],
   ['Clase de tienda (ABC por venta)', ['clase_tienda_meses', 'clase_tienda_corte_a', 'clase_tienda_corte_b']],
-  ['Envío a las tiendas (Matriz de despacho)', ['valor_minimo_envio']],
+  ['Envío a las tiendas (Matriz de despacho)', ['valor_minimo_envio', 'despacho_rec_primero']],
   ['Envío a Siesa por el BPM (Matriz de despacho)', ['despacho_destino', 'despacho_requiere_aprobacion', 'despacho_archivos']],
   ['Qué items entran al modelo', ['solo_items_activos', 'rec_suma_original']],
   ['Datos de Siesa', ['etl_traer_ventas', 'ventas_todas_tiendas', 'inv_tiendas_resta_comprometido', 'inv_tiendas_resta_sin_acumular']],

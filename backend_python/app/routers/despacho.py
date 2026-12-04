@@ -8,6 +8,7 @@ from ..db import pg
 from .. import reparto, bitacora
 from ..plano_siesa import co_derivado, generar_xlsx, notas_por_defecto
 from ..activos import solo_activos
+from ..rec_despacho import rec_primero
 from ..security import usuario_actual, filtro_sql_permisos, exigir, requiere, empresas_permitidas
 from ..reglas_empresa import param
 
@@ -364,6 +365,7 @@ def exportar_plano(req: PlanoReq, user=Depends(requiere("descargar_planos"))):
                                     ", ".join(f"{b} ${v:,.0f}" for b, v in sorted(bajo.items())[:8]))
         for b in sorted({r[0] for r in rows}):
             exigir(user, b, None, "aprobacion")
+        rows, rec_usados = rec_primero(c, req.empresa, rows)      # regla despacho_rec_primero: el REC con stock sale antes que el original
         derivados = sorted({r[0] for r in rows if not r[3]})
         lineas = [(r[0], r[3] or co_derivado(r[0]), r[1], float(r[2])) for r in rows]
         fecha = req.fecha or date.today()
@@ -378,7 +380,7 @@ def exportar_plano(req: PlanoReq, user=Depends(requiere("descargar_planos"))):
                                 AND empresa = :emp"""),
                       {"e": eid, "b": sorted({r[0] for r in rows}), "emp": req.empresa})
     bitacora.evento("plano", bitacora.usuario_de(user),
-                    f"Plano del {fecha:%Y-%m-%d}: {len(lineas)} líneas, {len({r[0] for r in rows})} tiendas" + (", marcadas como enviadas" if req.marcar_enviadas else ""),
+                    f"Plano del {fecha:%Y-%m-%d}: {len(lineas)} líneas, {len({r[0] for r in rows})} tiendas" + (", marcadas como enviadas" if req.marcar_enviadas else "") + (f", {len(rec_usados)} items REC primero" if rec_usados else ""),
                     {"ejecucion_id": eid, "lineas": len(lineas), "tiendas": len({r[0] for r in rows}), "consec_inicial": req.consec_inicial,
                      "marcar_enviadas": req.marcar_enviadas, "dia": req.dia})
     headers = {"Content-Disposition": f'attachment; filename="Abastecimiento_{fecha:%Y%m%d}.xlsx"'}

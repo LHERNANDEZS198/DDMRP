@@ -645,6 +645,7 @@ SENTENCIAS_COMPRAS = [
          cantidad NUMERIC(16,3) NOT NULL, PRIMARY KEY (envio_id, bodega_id, producto_id))""",
     "INSERT INTO ddmrp.parametro VALUES ('despacho_destino', 0, 'Despacho a Siesa: 0 = solo archivo plano de Excel (no se envia nada por web service), 1 = enviar al BPM, que lo crea en Siesa') ON CONFLICT DO NOTHING",
     "INSERT INTO ddmrp.parametro VALUES ('despacho_requiere_aprobacion', 0, 'Despacho a Siesa por el BPM: 0 = se crea en Siesa sin pasar por una aprobacion (la aprobacion ya se hizo en la matriz), 1 = el BPM exige que un aprobador lo revise antes') ON CONFLICT DO NOTHING",
+    "INSERT INTO ddmrp.parametro VALUES ('despacho_rec_primero', 1, 'Despacho: 1 = al abastecer, el item REC (recodificado) con inventario en el CEDI sale ANTES que el original, para evacuarlo (el calculo sigue sumandolos); 0 = todo se envia con la referencia del original') ON CONFLICT DO NOTHING",
     "INSERT INTO ddmrp.parametro VALUES ('despacho_archivos', 1, 'Despacho a Siesa por el BPM: 1 = un archivo por DIA de abastecimiento (un documento por tienda dentro del archivo), 2 = un archivo por tienda') ON CONFLICT DO NOTHING",
     "ALTER TABLE ddmrp.abast_bitacora ADD COLUMN IF NOT EXISTS sin_minimo SMALLINT DEFAULT 0 CHECK (sin_minimo IS NULL OR sin_minimo IN (0, 1))",   # 1 = la tienda se despacha aunque no llegue al valor minimo de envio
 ]
