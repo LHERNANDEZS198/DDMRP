@@ -19,6 +19,7 @@ import { GuiaDespacho } from '../guias'
 import HelpOutline from '@mui/icons-material/HelpOutline'
 import { useEmpresa } from '../Empresa'
 import DespachosSiesa from './DespachosSiesa'
+import { useDocumentTitle } from '../hooks'
 
 const cop = (v: number) => '$' + Math.round(v).toLocaleString('es-CO')
 const unidades = (r: any) => Number(r.cantidad_aprobada ?? r.cantidad_sugerida) || 0
@@ -59,6 +60,7 @@ const cols: ColDef[] = [
 ]
 
 export default function Despacho() {
+  useDocumentTitle('Matriz de despacho')
   const { puede } = useYo(); const pAprobar = puede('aprobar_despacho'); const pPlano = puede('descargar_planos'); const pAudit = puede('ver_auditoria')
   const [rows, setRows] = useState<any[]>([])
   const [cargando, setCargando] = useState(true)
@@ -88,9 +90,16 @@ export default function Despacho() {
   const [dias, setDias] = useState<{ dia: number; bodegas: string[] }[]>([])
   const [todasBod, setTodas] = useState<string[]>([])
   const [empDe, setEmpDe] = useState<Record<string, string>>({})
-  const [dia, setDia] = useState('')            // '' = sin DIA
-  const [filtrar, setFiltrar] = useState(false) // false = todas las tiendas
-  const [tiendas, setTiendas] = useState<string[]>([])
+  // DIA elegido, si se filtra por tiendas y cuáles: es de la empresa en pantalla; al cambiar de empresa vuelve a «sin DIA / todas» sin necesidad de un efecto
+  const VACIA = { dia: '', filtrar: false, tiendas: [] as string[] }      // dia '' = sin DIA · filtrar false = todas las tiendas
+  type Corrida = typeof VACIA & { emp: string }
+  const [corridaRaw, setCorridaRaw] = useState<Corrida>({ emp: empresa, ...VACIA })
+  const corrida: Corrida = corridaRaw.emp === empresa ? corridaRaw : { emp: empresa, ...VACIA }
+  const { dia, filtrar, tiendas } = corrida
+  const cambiarCorrida = (f: (c: typeof VACIA) => Partial<typeof VACIA>) => setCorridaRaw(c => { const base: Corrida = c.emp === empresa ? c : { emp: empresa, ...VACIA }; return { ...base, ...f(base) } })
+  const setDia = (v: string) => cambiarCorrida(() => ({ dia: v }))
+  const setFiltrar = (v: boolean) => cambiarCorrida(() => ({ filtrar: v }))
+  const setTiendas = (v: string[] | ((t: string[]) => string[])) => cambiarCorrida(c => ({ tiendas: typeof v === 'function' ? v(c.tiendas) : v }))
   const [nueva, setNueva] = useState('')
   useEffect(() => { api('/despacho/dias?empresa=' + empresa).then(x => { setDias(x.dias); setTodas(x.bodegas); setEmpDe(x.empresa_de ?? {}) }) }, [empresa])
   const diasEmp = useMemo(() => dias.map(d => ({ ...d, bodegas: d.bodegas.filter(b => empDe[b] === empresa) })).filter(d => d.bodegas.length), [dias, empDe, empresa])
@@ -111,12 +120,12 @@ export default function Despacho() {
       .then(r => { if (n === peticion.current) setRows(r) })
       .finally(() => { if (n === peticion.current) setCargando(false) })
   }
-  useEffect(() => { setDia(''); setFiltrar(false); setTiendas([]) }, [empresa])
   useEffect(() => { setRows([]); setCargando(true); cargar() }, [filtrar, tiendas.join(','), ver, empresa, fSin])
   const [nombres, setNombres] = useState<Record<string, string>>({})   // código de tienda -> nombre (Éxito Envigado…)
   useEffect(() => { api('/control/filtros').then(r => setNombres(Object.fromEntries((r.tiendas ?? []).map((t: any) => [t.bodega_id, t.nombre ?? ''])))).catch(() => {}) }, [])
   const tiendasEnFilas = useMemo(() => [...new Set(rows.map(r => r.bodega_id).filter(Boolean))].sort() as string[], [rows])
-  useEffect(() => { if (!cargando && rows.length && fTienda && !tiendasEnFilas.includes(fTienda)) setFTienda(null) }, [tiendasEnFilas, cargando])   // cambió la corrida o la empresa (no mientras recarga: al recargar las filas quedan vacías un momento y se perdía el filtro)
+  // si cambió la corrida o la empresa y la tienda elegida ya no está en las filas, se quita el filtro (no mientras recarga: al recargar las filas quedan vacías un momento y se perdía)
+  if (!cargando && rows.length && fTienda && !tiendasEnFilas.includes(fTienda)) setFTienda(null)
   const labs = useMemo(() => [...new Set(rows.map(r => r.categoria).filter(Boolean))].sort() as string[], [rows])
   const vista = useMemo(() => {
     const t = fTexto.trim().toLowerCase()

@@ -5,11 +5,13 @@ import Aviso from '../Aviso'
 import { useYo } from '../Yo'
 import { BarraEmpresaReglas, useEmpresaReglas } from '../SelectorEmpresaReglas'
 import { NOMBRE_EMPRESA } from '../Empresa'
+import { useDocumentTitle } from '../hooks'
 
 type Regla = { grupo: string; clave: string; titulo: string; ayuda: string; opciones: { valor: number; label: string }[] | null; valor: number | null; min?: number; propio?: boolean; global?: boolean }
 
 /** Reglas de compras: pedido mínimo, poca historia, frecuencia por defecto y revisión de las OC. Antes eran el maestro «Configuración de compras». */
 export default function ReglasCompras() {
+  useDocumentTitle('Reglas de compras')
   const { puede } = useYo(); const editar = puede('cargar_maestros_compras', 'editar_reglas_compras')
   const [reglas, setReglas] = useState<Regla[]>([])
   const [msg, setMsg] = useState('')
@@ -27,7 +29,9 @@ export default function ReglasCompras() {
     catch (e: any) { setMsg('Error: ' + e.message) }
   }
   const cargar = () => api('/reglas/compras?empresa=' + emp).then(setReglas).catch(e => setMsg('Error: ' + e.message))
-  useEffect(() => { setReglas([]); cargar() }, [emp])
+  const [empVista, setEmpVista] = useState(emp)      // las reglas en pantalla son de esta empresa: al cambiarla se vacía la lista mientras llegan las nuevas
+  if (empVista !== emp) { setEmpVista(emp); setReglas([]) }
+  useEffect(() => { cargar() }, [emp])
   const restablecer = async (r: Regla) => {
     try { const x = await api('/reglas/compras/' + r.clave + '?empresa=' + emp, { method: 'DELETE' }); setMsg(`${r.titulo}: ${x.aviso}`); cargar() }
     catch (e: any) { setMsg('Error: ' + e.message) }

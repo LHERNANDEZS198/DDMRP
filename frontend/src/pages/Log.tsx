@@ -9,6 +9,7 @@ import Speed from '@mui/icons-material/Speed'
 import { api, bajar } from '../api'
 import Aviso from '../Aviso'
 import { useYo } from '../Yo'
+import { useDocumentTitle } from '../hooks'
 
 type Fila = { id: number; tipo: string; origen: 'manual' | 'auto'; usuario: string | null; inicio: string; fin: string | null; estado: string
   mensaje: string | null; resumen: Record<string, any> | null; padre_id: number | null; segundos: number | null }
@@ -165,6 +166,7 @@ function Cambios({ setMsg }: { setMsg: (s: string) => void }) {
 }
 
 export default function Log() {
+  useDocumentTitle('Log')
   const [tab, setTab] = useState(0); const [msg, setMsg] = useState('')
   return (<Box sx={{ p: 2, overflow: 'auto', height: '100%' }}>
     <Typography variant="h6" sx={{ fontWeight: 700 }}>Log de operaciones</Typography>

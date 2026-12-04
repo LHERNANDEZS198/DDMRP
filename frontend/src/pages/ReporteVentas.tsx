@@ -5,12 +5,14 @@ import { ColDef } from 'ag-grid-community'
 import Tabla from '../Tabla'
 import { api } from '../api'
 import { Actualizacion, AvisoEmpresa, BarraFiltros, COLOR, Kpi, LineasAnio, MM, Panel, SelectorVista, ejeM, ent, mesLargo, pct, pesos, useFiltros, useModoVista } from '../reportes/comun'
+import { useDocumentTitle } from '../hooks'
 
 const pesos2 = (v: any) => v == null ? '' : '$' + Number(v).toLocaleString('es-CO', { maximumFractionDigits: 2 })
 const ejeUds = (v: number) => Math.abs(v) >= 1e6 ? (Math.round(v / 1e5) / 10).toLocaleString('es-CO') + ' M' : Math.abs(v) >= 1e3 ? (Math.round(v / 100) / 10).toLocaleString('es-CO') + ' mil' : String(Math.round(v))
 
 /** Ventas por producto: lo que era la hoja «Ventas x Producto» del Power BI de compras. */
 export default function ReporteVentas() {
+  useDocumentTitle('Reporte Ventas')
   const { op, f, setF, qs, err, recargarOpciones } = useFiltros('ventas')
   const [modo, setModo] = useModoVista()
   const [agrupar, setAgrupar] = useState<'producto' | 'mes'>('producto')
@@ -29,7 +31,7 @@ export default function ReporteVentas() {
   const cargando = q.isFetching
   const e2 = q.error ? String((q.error as Error)?.message || q.error) : ''
   const cargar = () => { q.refetch() }
-
+  document.title = 'Reporte Ventas';
   const num = (campo: string, titulo: string, fmt: (v: any) => string, ancho = 120, tip?: string): ColDef => ({ field: campo, headerName: titulo, type: 'numericColumn', width: ancho, filter: 'agNumberColumnFilter', headerTooltip: tip, valueFormatter: (p: any) => p.value == null ? '' : fmt(p.value) })
   const cols: ColDef[] = useMemo(() => [
     ...(vistaCanal !== 'general' ? [{ field: 'grupo', headerName: nomGrupo, width: 160, filter: true, pinned: 'left', valueFormatter: (p: any) => p.value || '(Sin dato)' } as ColDef] : []),

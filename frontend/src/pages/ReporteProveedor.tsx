@@ -5,9 +5,11 @@ import { ColDef } from 'ag-grid-community'
 import Tabla from '../Tabla'
 import { api } from '../api'
 import { Actualizacion, AvisoEmpresa, BarraFiltros, COLOR, Kpi, LineasAnio, MM, Panel, SelectorVista, ejeM, ejePct, ent, pct, pesos, useFiltros, useModoVista } from '../reportes/comun'
+import { useDocumentTitle } from '../hooks'
 
 /** Proveedor / PT: compras vs ventas, rentabilidad y cumplimiento (OTIF) por mes. Reemplaza las hojas «Ficha Proveedor» y «PT» del Power BI de compras. */
 export default function ReporteProveedor() {
+  useDocumentTitle('Proveedor / PT')
   const { op, f, setF, qs, err, recargarOpciones } = useFiltros('proveedor')
   const [modo, setModo] = useModoVista()
   // se conservan los datos anteriores mientras llegan los nuevos (la pantalla solo se atenua)

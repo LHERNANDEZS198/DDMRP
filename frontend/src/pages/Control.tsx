@@ -11,6 +11,7 @@ import { AYUDA, ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
 import Calculando from '../Calculando'
 import { BotonSolicitar } from '../Solicitudes'
+import { useDocumentTitle } from '../hooks'
 
 const COLOR: Record<string, string> = { ROJA: '#c62828', AMARILLA: '#f9a825', VERDE: '#2e7d32', EXCESO: '#1565c0', NO_APLICA: '#9e9e9e' }
 const HEAT: Record<string, string> = { R: '#E8B9B7', A: '#FFC000', V: '#92D050', E: '#4792DC', N: '#D9D9D9' }   // mismos colores del Excel de control
@@ -104,6 +105,7 @@ export default function Control() {
   const ruta = useLocation().pathname
   const cambiosModo = ruta.startsWith('/control/cambios')
   const tendModo = ruta.startsWith('/control/tendencia')
+  useDocumentTitle(cambiosModo ? 'Control · Cambios' : tendModo ? 'Control · Tendencia' : ruta.startsWith('/control/mapa') ? 'Control · Mapa de calor' : 'Control · Foto actual')
   const mapaModo = ruta.startsWith('/control/mapa')
   const [mapa, setMapa] = useState<{ fechas: string[]; filas: any[]; total: number; truncado: boolean }>({ fechas: [], filas: [], total: 0, truncado: false })
   const [paso, setPaso] = useState(1); const [metrica, setMetrica] = useState('inventario'); const [orden, setOrden] = useState('critico')
@@ -133,7 +135,9 @@ export default function Control() {
   const [detRaw, setDet] = useState<{ m: boolean; v: { filas: any[]; total: number; truncado: boolean } } | null>(null)
   const kpi = kpiRaw && kpiRaw.m === cambiosModo ? kpiRaw.v : null
   const grupos = gruposRaw && gruposRaw.m === cambiosModo ? gruposRaw.v : []
-  useEffect(() => { setSelGrp([]) }, [nivel, gruposRaw])
+  // la selección de filas es de los grupos que se ven: al cambiar de nivel o llegar otros grupos se descarta (ajuste durante el render, sin efecto)
+  const [gruposVistos, setGruposVistos] = useState({ nivel, gruposRaw })
+  if (gruposVistos.nivel !== nivel || gruposVistos.gruposRaw !== gruposRaw) { setGruposVistos({ nivel, gruposRaw }); setSelGrp([]) }
   const det = detRaw && detRaw.m === cambiosModo ? detRaw.v : { filas: [], total: 0, truncado: false }
   const [cargando, setCargando] = useState(false)
   const [kpiCargando, setKpiCargando] = useState(false); const [opcCargando, setOpcCargando] = useState(true)   // los indicadores y las opciones de filtro llegan aparte de la tabla

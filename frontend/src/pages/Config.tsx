@@ -21,6 +21,7 @@ import AvisoInfo from '../AvisoInfo'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import ArrowBack from '@mui/icons-material/ArrowBack'
 import MaestrosHome from './MaestrosHome'
+import { useDocumentTitle } from '../hooks'
 
 type Filtros = { tienda: boolean; item: boolean; lab: boolean; texto: boolean; empresa?: boolean; empresa_opc?: boolean; mes?: boolean }
 type Tienda = { bodega_id: string; nombre: string | null; empresa: string | null }
@@ -103,7 +104,9 @@ function ConfigTabla({ grupo = 'ddmrp' }: { grupo?: 'ddmrp' | 'compras' }) {
     return apiLista('/maestros/' + sel + consulta()).then(r => { if (n === peticion.current) { setRows(r.datos); setTotal(r.total) } })
       .catch(e => { if (n === peticion.current) setMsg('Error: ' + e.message) }).finally(() => { if (n === peticion.current) setCargando(false) })
   }
-  useEffect(() => { setRows([]); setMsg(''); setModo('actualizar') }, [sel])
+  // al elegir otro maestro se empieza limpio (filas, mensaje y modo): ajuste durante el render, sin efecto
+  const [selVisto, setSelVisto] = useState(sel)
+  if (selVisto !== sel) { setSelVisto(sel); setRows([]); setMsg(''); setModo('actualizar') }
   useEffect(() => { const t = setTimeout(cargar, f.texto || f.val ? 350 : 0); return () => clearTimeout(t) }, [sel, JSON.stringify(f), empG, estado, defs.length, orden.col, orden.desc])
 
   const columnasFiltro = useMemo(() => def ? [...new Set([...def.llave, ...def.editable])] : [], [def])
@@ -500,6 +503,7 @@ const AYUDA_LECTURA_COMPRA: Record<string, string> = {
 
 /** Maestros DDMRP: sin `?maestro=` se ve el home de tarjetas con buscador; con él, la tabla de ese maestro. Compras abre directo la tabla. */
 export default function Config({ grupo = 'ddmrp' }: { grupo?: 'ddmrp' | 'compras' }) {
+  useDocumentTitle(grupo === 'compras' ? 'Maestros compras' : 'Maestros')
   const [sp] = useSearchParams()
   if (grupo === 'ddmrp' && !sp.get('maestro')) return <MaestrosHome />
   return <ConfigTabla key={sp.get('maestro') ?? ''} grupo={grupo} />

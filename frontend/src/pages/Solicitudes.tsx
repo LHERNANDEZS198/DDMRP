@@ -3,11 +3,13 @@ import { ColDef } from 'ag-grid-community'
 import { Box, Button, Chip, Tab, Tabs, TextField, Typography, Alert } from '@mui/material'
 import Tabla from '../Tabla'
 import { api } from '../api'
+import { useDocumentTitle } from '../hooks'
 
 const COLOR: Record<string, string> = { pendiente: '#f9a825', aprobada: '#2e7d32', rechazada: '#c62828', cancelada: '#9e9e9e' }
 
 /** Solicitudes de NxP / compras: pendientes y resueltas. Quien aprueba selecciona y aprueba o rechaza (al aprobar se aplica solo); quien solicita ve las suyas. */
 export default function Solicitudes() {
+  useDocumentTitle('Solicitudes')
   const [estado, setEstado] = useState('pendiente')
   const [d, setD] = useState<{ filas: any[]; puede_aprobar: boolean; puede_solicitar: boolean }>({ filas: [], puede_aprobar: false, puede_solicitar: false })
   const [sel, setSel] = useState<any[]>([]); const [nota, setNota] = useState('')

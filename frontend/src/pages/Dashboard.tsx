@@ -7,7 +7,7 @@ import { api } from '../api'
 import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import { ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
-import { useDebouncedValue } from '../hooks'
+import { useDebouncedValue, useDocumentTitle } from '../hooks'
 
 const num = (p: any) => p.value == null ? '' : Number(p.value).toLocaleString('es-CO', { maximumFractionDigits: 2 })
 const COP = (p: any) => p.value == null ? '' : '$' + Math.round(p.value).toLocaleString('es-CO')
@@ -42,6 +42,7 @@ const AYUDA_ZONA: Record<string, string> = {
   EXCESO: 'Por encima del tope del buffer: hay de más (capital inmovilizado).' }
 
 export default function Dashboard() {
+  useDocumentTitle('Alertas')
   const [res, setRes] = useState<{ zona: string; n: number; sobran_costo: number; faltan_costo: number; sin_costo: number }[]>([])
   const [d, setD] = useState<{ total: number; filas: any[]; totales?: any }>({ total: 0, filas: [] })
   const [cargando, setCargando] = useState(true)

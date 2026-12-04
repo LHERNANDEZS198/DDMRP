@@ -7,9 +7,11 @@ import { useNavigate, useParams } from 'react-router-dom'
 import Tabla from '../Tabla'
 import { api } from '../api'
 import { useEmpresa } from '../Empresa'
+import { useDocumentTitle } from '../hooks'
 
 /** Detalle completo (sin tope) de una tarjeta del Control compras: la tabla se filtra, se ordena y se copia a Excel con Ctrl+A / Ctrl+C. */
 export default function TableroDetalle() {
+  useDocumentTitle('Detalle del tablero')
   const { tipo } = useParams()
   const nav = useNavigate()
   const [d, setD] = useState<any>(null)

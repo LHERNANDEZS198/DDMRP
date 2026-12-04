@@ -9,6 +9,7 @@ import { api, verComo } from '../api'
 import Aviso from '../Aviso'
 import { useYo } from '../Yo'
 import { confirmar } from '../alertas'
+import { useDocumentTitle } from '../hooks'
 
 type Perm = { clave: string; label: string; grupo: string }
 type Perfil = { perfil_id: string; nombre: string; descripcion: string; nivel: string; permisos: string[]; sistema: boolean; usuarios: number }
@@ -280,6 +281,7 @@ function Perfiles({ perfiles, permisos, recargar, setMsg }: { perfiles: Perfil[]
 const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40)
 
 export default function UsuariosPage() {
+  useDocumentTitle('Usuarios y permisos')
   const [tab, setTab] = useState(0)
   const [perfiles, setPerfiles] = useState<Perfil[]>([])
   const [permisos, setPermisos] = useState<Perm[]>([])

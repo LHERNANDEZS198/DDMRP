@@ -7,7 +7,7 @@ import { api, bajar } from '../api'
 import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import { useEmpresa } from '../Empresa'
 import { ayudar } from '../ayuda'
-import { useDebouncedValue } from '../hooks'
+import { useDebouncedValue, useDocumentTitle } from '../hooks'
 
 const COLOR_ABC: Record<string, string> = { I: '#1565c0', A: '#2e7d32', B: '#f9a825', C: '#9e9e9e', N: '#00acc1', D: '#6d4c41', S: '#8e24aa' }
 const TIPS: Record<string, string> = {
@@ -29,6 +29,7 @@ const NUM = (v: any) => v == null ? '' : Math.round(v).toLocaleString('es-CO')
 const M = (v: number) => Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString('es-CO', { maximumFractionDigits: 1 }) + ' M' : NUM(v)
 
 export default function Salud() {
+  useDocumentTitle('Salud del inventario')
   const [criterio, setCriterio] = useState('margen'); const [meses, setMeses] = useState(12)
   const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>([]); const [labs, setLabs] = useState<string[]>([])
   const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([]); const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)

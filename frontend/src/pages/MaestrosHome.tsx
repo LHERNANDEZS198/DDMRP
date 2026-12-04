@@ -27,6 +27,7 @@ import TableChart from '@mui/icons-material/TableChart'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useYo } from '../Yo'
+import { useDocumentTitle } from '../hooks'
 
 type Def = { clave: string; label: string; ayuda: string; grupo?: string }
 type Tarjeta = { clave: string; titulo: string; desc: string; icono: ReactElement; seccion: string; ruta: string; color: string }
@@ -55,6 +56,7 @@ function aTarjeta(d: Def): Tarjeta {
 }
 
 export default function MaestrosHome() {
+  useDocumentTitle('Maestros compras')
   const nav = useNavigate(); const { puede } = useYo()
   const [defs, setDefs] = useState<Def[] | null>(null); const [err, setErr] = useState('')
   const [q, setQ] = useState('')

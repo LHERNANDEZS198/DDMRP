@@ -9,6 +9,7 @@ import { api } from '../api'
 import { useYo } from '../Yo'
 import { useEmpresa } from '../Empresa'
 import { GuiaApertura } from '../guias'
+import { useDocumentTitle } from '../hooks'
 
 const COL_DEF = { resizable: true, sortable: true }
 const ent = (p: any) => p.value == null ? '' : Math.round(Number(p.value)).toLocaleString('es-CO')
@@ -34,6 +35,7 @@ function Kpi({ t, v }: { t: string; v: string }) {
 }
 
 export default function Apertura() {
+  useDocumentTitle('Apertura de tienda')
   const nav = useNavigate()
   const { puede } = useYo(); const edita = puede('cargar_maestros')
   const { una } = useEmpresa()

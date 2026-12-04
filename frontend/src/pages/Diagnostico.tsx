@@ -7,6 +7,7 @@ import Cancel from '@mui/icons-material/Cancel'
 import { api } from '../api'
 import Aviso from '../Aviso'
 import { confirmar } from '../alertas'
+import { useDocumentTitle } from '../hooks'
 
 /** Pantalla de diagnóstico (solo administradores): consultas hechas, tiempos, consultas en curso y estado de la base. */
 type Consulta = { id: number; ts: string; usuario: string | null; metodo: string; ruta: string; params: Record<string, string>; http: number; estado: string
@@ -184,6 +185,7 @@ function Base({ setMsg }: { setMsg: (s: string) => void }) {
 }
 
 export default function Diagnostico() {
+  useDocumentTitle('Diagnóstico')
   const [tab, setTab] = useState(0); const [msg, setMsg] = useState('')
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5, maxWidth: 1400, mx: 'auto' }}>

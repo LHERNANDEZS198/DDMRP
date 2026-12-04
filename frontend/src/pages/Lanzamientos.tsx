@@ -5,7 +5,7 @@ import Tabla from '../Tabla'
 import { api, bajar } from '../api'
 import { useEmpresa } from '../Empresa'
 import AvisoInfo from '../AvisoInfo'
-import { useDebouncedValue } from '../hooks'
+import { useDebouncedValue, useDocumentTitle } from '../hooks'
 
 const hoy = () => new Date().toISOString().slice(0, 10)
 const hace = (d: number) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10)
@@ -29,6 +29,7 @@ const COLS: ColDef[] = [
 ]
 
 export default function Lanzamientos() {
+  useDocumentTitle('Lanzamientos')
   const [desde, setDesde] = useState(hace(30)); const [hasta, setHasta] = useState(hoy())
   const [tipo, setTipo] = useState(''); const [minDias, setMinDias] = useState(0); const { una: empresa } = useEmpresa()
   const [labs, setLabs] = useState<string[]>([]); const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([])

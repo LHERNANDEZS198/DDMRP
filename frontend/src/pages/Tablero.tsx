@@ -3,6 +3,7 @@ import { Alert, Box, Button, Chip, CircularProgress, Paper, Table, TableBody, Ta
 import Refresh from '@mui/icons-material/Refresh'
 import { api } from '../api'
 import { useEmpresa } from '../Empresa'
+import { useDocumentTitle } from '../hooks'
 
 // el tablero tarda en cargar: los detalles se abren en otra pestaña para no perder el tablero ni recargarlo al volver
 const abrir = (ruta: string) => window.open(ruta, '_blank', 'noopener')
@@ -50,11 +51,11 @@ function Lista({ cols, filas, vacio, onFila }: { cols: { t: string; f: (r: any) 
 }
 
 export default function Tablero() {
+  useDocumentTitle('Control compras')
   const [d, setD] = useState<any>(null)
   const [err, setErr] = useState('')
   const [cargando, setCargando] = useState(false)
   const { lista: empresa } = useEmpresa()      // selector de empresa de la barra
-  useEffect(() => { const antes = document.title; document.title = 'Tablero Compras'; return () => { document.title = antes } }, [])
   const cargar = (fresco = false) => {
     setCargando(true); setErr('')
     api(`/compras/tablero?${new URLSearchParams({ ...(fresco ? { fresco: '1' } : {}), ...(empresa.length ? { empresa: empresa.join(',') } : {}) })}`).then(setD).catch(e => setErr(String(e?.message || e))).finally(() => setCargando(false))

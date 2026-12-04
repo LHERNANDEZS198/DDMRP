@@ -8,12 +8,12 @@ import HelpOutline from '@mui/icons-material/HelpOutline'
 import Refresh from '@mui/icons-material/Refresh'
 import SendIcon from '@mui/icons-material/Send'
 import SwapHoriz from '@mui/icons-material/SwapHoriz'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { api, bajar, conProgreso } from '../api'
 import { useYo } from '../Yo'
 import { useEmpresa } from '../Empresa'
 import { GuiaNecesidades } from '../guias'
-import { useDebouncedValue } from '../hooks'
+import { useDebouncedValue, useDocumentTitle, useEvento } from '../hooks'
 
 // Fecha y hora de Colombia (UTC-5, sin horario de verano) a partir de un timestamp de la base (UTC; si viene sin zona se toma como UTC)
 const fechaBog = (v: any) => {
@@ -87,21 +87,22 @@ function Kpi({ t, v, sub, color, ayuda }: { t: string; v: string; sub?: string; 
     </Tooltip>)
 }
 
-export default function Necesidades() {
+function NecesidadesPantalla() {
+  useDocumentTitle('Necesidades de compra')
   const { lista: empresa, setEmpresa, opciones: empresasOk } = useEmpresa()
   const { puede } = useYo(); const gestiona = puede('gestionar_compras')
   const [d, setD] = useState<Resp>(VACIO)
   const [cargando, setCargando] = useState(true); const [err, setErr] = useState(''); const [msg, setMsg] = useState('')
-  useEffect(() => { const antes = document.title; document.title = 'Compras'; return () => { document.title = antes } }, [])      // título de la pestaña del navegador
   const [verTodos, setVerTodos] = useState(false)      // apagado: solo lo que hay que pedir; encendido: también los ítems sin necesidad
-  const [tab, setTab] = useState(0); const [guia, setGuia] = useState(false); const [ocAbierta, setOcAbierta] = useState(false)
-  const [provs, setProvs] = useState<string[]>([]); const [cats, setCats] = useState<string[]>([]); const [zonas, setZonas] = useState<string[]>([])
-  const [sp] = useSearchParams(); const qUrl = sp.get('q') ?? ''; const empUrl = sp.get('empresa') ?? ''      // enlace desde el BPM: /compras/necesidades?q=<item>
+  // enlaces que traen la pantalla ya configurada (la URL es el estado inicial; si cambia, la pantalla se monta de nuevo, ver el envoltorio al final):
+  //  · del BPM: /compras/necesidades?q=<item>&empresa=21
+  //  · de «Qué pedir hoy» del tablero: ?empresa=05&proveedor=<id>&vista=detalle → ese proveedor elegido y la vista de detalle por ítem
+  const [sp] = useSearchParams(); const qUrl = sp.get('q') ?? ''; const empUrl = sp.get('empresa') ?? ''
+  const provUrl = sp.get('proveedor') ?? ''; const vistaUrl = sp.get('vista') ?? ''
+  const [tab, setTab] = useState(provUrl || vistaUrl === 'detalle' ? 1 : 0); const [guia, setGuia] = useState(false); const [ocAbierta, setOcAbierta] = useState(false)
+  const [provs, setProvs] = useState<string[]>(() => provUrl.split(',').filter(Boolean)); const [cats, setCats] = useState<string[]>([]); const [zonas, setZonas] = useState<string[]>([])
   // el enlace del BPM trae la empresa de la OC (?empresa=21): se pone en el selector de la barra al abrir, para no depender de la que hubiera elegida antes
   useEffect(() => { if (empUrl && empresasOk.includes(empUrl)) setEmpresa(empUrl) }, [empUrl])
-  // enlace desde «Qué pedir hoy» del tablero: ?empresa=05&proveedor=<id>&vista=detalle → ese proveedor elegido y la vista de detalle por ítem
-  const provUrl = sp.get('proveedor') ?? ''; const vistaUrl = sp.get('vista') ?? ''
-  useEffect(() => { if (provUrl) setProvs(provUrl.split(',').filter(Boolean)); if (provUrl || vistaUrl === 'detalle') setTab(1) }, [provUrl, vistaUrl])
   const [labs, setLabs] = useState<string[]>([]); const [qd, setQd] = useState(qUrl); const q = useDebouncedValue(qd)
   const [opcLabs, setOpcLabs] = useState<{ codigo: string; nombre?: string }[]>([])
   const [bajando, setBajando] = useState(false); const [recalculando, setRecalculando] = useState(false)
@@ -142,11 +143,12 @@ export default function Necesidades() {
       setCambioProv(c => Object.fromEntries(Object.entries(c).map(([o, p]: [string, any]) => { const x = m[`${p.empresa ?? o.split('|')[0]}|${p.proveedor_id}|${p.sucursal}`]; return [o, x ? { ...p, email_para: x.email_para, email_cc: x.email_cc } : p] })))
     } catch { /* sin red: se queda con lo que ya hay */ }
   }
-  useEffect(() => {      // al volver a esta pestaña del navegador (p. ej. de Maestros) y al abrir el modal de OC
-    const al = () => { if (document.visibilityState === 'visible') refrescarCorreos() }
-    document.addEventListener('visibilitychange', al); window.addEventListener('focus', al)
-    return () => { document.removeEventListener('visibilitychange', al); window.removeEventListener('focus', al) }
-  })
+  // al volver a esta pestaña del navegador (p. ej. de Maestros): `alVolver` siempre ve lo último de la pantalla, así que los listeners se registran una sola vez
+  const alVolver = useEvento(() => { if (document.visibilityState === 'visible') refrescarCorreos() })
+  useEffect(() => {
+    document.addEventListener('visibilitychange', alVolver); window.addEventListener('focus', alVolver)
+    return () => { document.removeEventListener('visibilitychange', alVolver); window.removeEventListener('focus', alVolver) }
+  }, [])
   /** Valida (varios correos separados por ;) y guarda en el maestro de proveedores al salir del campo o con Enter. */
   const guardarCorreoOC = async (r: any) => {
     const k = kProv(r); const txt = correoTxt[k]; if (txt === undefined) return
@@ -647,4 +649,10 @@ export default function Necesidades() {
       </Dialog>
       <GuiaNecesidades abierta={guia} cerrar={() => setGuia(false)} cfg={d.config} />
     </Box>)
+}
+
+/** Se monta de nuevo cuando cambia la URL (otro enlace del BPM o del tablero): así el estado inicial siempre sale de los parámetros. */
+export default function Necesidades() {
+  const { search } = useLocation()
+  return <NecesidadesPantalla key={search} />
 }

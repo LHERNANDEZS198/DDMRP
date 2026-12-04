@@ -8,6 +8,7 @@ import { useYo } from '../Yo'
 import { useSalud } from '../Salud'
 import { useEmpresa, NOMBRE_EMPRESA } from '../Empresa'
 import { RepartoDias } from './Reglas'
+import { useDocumentTitle } from '../hooks'
 
 const Lista = ({ children }: { children: ReactNode }) => <Box component="ul" sx={{ m: 0, pl: 3, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: .5, '& li': { fontSize: 14 } }}>{children}</Box>
 const Seccion = ({ titulo, children }: { titulo: string; children: ReactNode }) => (
@@ -18,6 +19,7 @@ const Seccion = ({ titulo, children }: { titulo: string; children: ReactNode }) 
 const fechaHora = (s?: string) => s ? new Date(s).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
 
 export default function Motor() {
+  useDocumentTitle('Motor DDMRP')
   const { puede } = useYo(); const operar = puede('correr_motor'); const editar = puede('editar_reglas')
   const { salud, enCurso, refrescar } = useSalud()
   // el motor corre por empresa: la corrida de Funat no toca la de Stores. Con «ambas» en la barra hay que elegir una
@@ -54,7 +56,7 @@ export default function Motor() {
             {(emp ? [emp] : ['05', '21']).map(e => (
               <Box key={e} sx={{ mb: 1 }}>
                 {!emp && <Typography variant="caption" sx={{ fontWeight: 700 }}>{NOMBRE_EMPRESA[e] ?? e}</Typography>}
-                <RepartoDias empresa={e} editar={editar} compacto onCambio={m => { if (m.startsWith('Error')) setMsg(m) }}
+                <RepartoDias key={e} empresa={e} editar={editar} compacto onCambio={m => { if (m.startsWith('Error')) setMsg(m) }}
                   onElegidos={x => { if (emp) setAviso(p => p ? { ...p, d: { ...p.d, dias_reparto: x } } : p) }} />
               </Box>))}
             {emp && <Typography variant="body2" sx={{ mt: 1 }}>

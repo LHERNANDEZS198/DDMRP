@@ -6,6 +6,7 @@ import Aviso from '../Aviso'
 import { useYo } from '../Yo'
 import { BarraEmpresaReglas, useEmpresaReglas } from '../SelectorEmpresaReglas'
 import { NOMBRE_EMPRESA } from '../Empresa'
+import { useDocumentTitle } from '../hooks'
 
 type Regla = { clave: string; titulo: string; ayuda: string; opciones: { valor: number; label: string }[] | null; valor: number | null; propio?: boolean; global?: boolean }
 
@@ -30,7 +31,7 @@ const grupos: [string, string[]][] = [
 export function RepartoDias({ empresa, editar, onCambio, compacto, onElegidos }: { empresa: string; editar: boolean; onCambio: (m: string) => void; compacto?: boolean; onElegidos?: (e: number[]) => void }) {
   const [d, setD] = useState<{ elegidos: number[]; dias: { dia: number; tiendas: number }[] } | null>(null)
   const cargar = () => api('/reglas/reparto-dias?empresa=' + empresa).then(x => { setD(x); onElegidos?.(x.elegidos) }).catch(() => {})
-  useEffect(() => { setD(null); cargar() }, [empresa])
+  useEffect(() => { cargar() }, [empresa])      // quien lo usa le pone key={empresa}: al cambiar de empresa se monta de nuevo y empieza sin datos
   const guardar = async (dias: number[]) => {
     try { const x = await api('/reglas/reparto-dias', { method: 'PUT', body: JSON.stringify({ dias, empresa }) }); onCambio(`Reparto del CEDI (${NOMBRE_EMPRESA[empresa] ?? empresa}): guardado. ${x.aviso}`); cargar() }
     catch (e: any) { onCambio('Error: ' + e.message) }
@@ -139,12 +140,15 @@ function DespachoSiesaConfig({ empresa, editar, onCambio }: { empresa: string; e
 }
 
 export default function Reglas() {
+  useDocumentTitle('Reglas de pedido')
   const { puede } = useYo(); const editar = puede('editar_reglas'); const motor = puede('correr_motor')
   const [reglas, setReglas] = useState<Regla[]>([])
   const [msg, setMsg] = useState('')
   const er = useEmpresaReglas(); const emp = er.emp
   const cargar = () => api('/reglas?empresa=' + emp).then(setReglas).catch(e => setMsg('Error: ' + e.message))
-  useEffect(() => { setReglas([]); cargar() }, [emp])
+  const [empVista, setEmpVista] = useState(emp)      // las reglas en pantalla son de esta empresa: al cambiarla se vacía la lista mientras llegan las nuevas
+  if (empVista !== emp) { setEmpVista(emp); setReglas([]) }
+  useEffect(() => { cargar() }, [emp])
   const restablecer = async (r: Regla) => {
     try { const x = await api('/reglas/' + r.clave + '?empresa=' + emp, { method: 'DELETE' }); setMsg(`${r.titulo}: ${x.aviso}`); cargar() }
     catch (e: any) { setMsg('Error: ' + e.message) }
@@ -177,8 +181,8 @@ export default function Reglas() {
                   : <TextField type="number" size="small" disabled={!editar} defaultValue={r.valor ?? 0} key={r.valor} slotProps={{ htmlInput: { step: 'any', min: 0 } }}
                       onBlur={e => { const v = Number(e.target.value); if (v !== r.valor) guardar(r, v) }} />}
               </Box>))}
-            {titulo.startsWith('Inventario del CEDI') && <RepartoDias empresa={emp} editar={editar} onCambio={setMsg} />}
-            {titulo.startsWith('Envío a Siesa por el BPM') && <DespachoSiesaConfig empresa={emp} editar={editar} onCambio={setMsg} />}
+            {titulo.startsWith('Inventario del CEDI') && <RepartoDias key={emp} empresa={emp} editar={editar} onCambio={setMsg} />}
+            {titulo.startsWith('Envío a Siesa por el BPM') && <DespachoSiesaConfig key={emp} empresa={emp} editar={editar} onCambio={setMsg} />}
           </CardContent>
         </Card>))}
       {(puede('sincronizar_siesa') || motor) && (

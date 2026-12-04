@@ -10,6 +10,7 @@ import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import Aviso from '../Aviso'
 import { ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
+import { useDocumentTitle } from '../hooks'
 
 const ZONAS = ['ROJA', 'AMARILLA', 'VERDE', 'EXCESO']
 const COLOR: Record<string, string> = { ROJA: '#c62828', AMARILLA: '#b78103', VERDE: '#2e7d32', EXCESO: '#1565c0' }
@@ -37,6 +38,7 @@ const cols: ColDef[] = [
 type Opc = { tiendas: { bodega_id: string; nombre: string; empresa?: string }[]; laboratorios: { codigo: string; nombre: string }[]; empresas: string[]; ejecucion: any }
 
 export default function Auditoria() {
+  useDocumentTitle('Auditoría')
   const [opc, setOpc] = useState<Opc>({ tiendas: [], laboratorios: [], empresas: [], ejecucion: null })
   const { lista: empG } = useEmpresa()
   const [f0, setF] = useState({ empresas: [] as string[], bodegas: [] as string[], labs: [] as string[], q: '', zonas: [] as string[], solo: true, limite: 10000 })

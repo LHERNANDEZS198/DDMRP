@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useLocalStorage } from '../hooks'
+import { useLocalStorage, useDocumentTitle } from '../hooks'
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, CircularProgress, MenuItem, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material'
 import ExpandMore from '@mui/icons-material/ExpandMore'
 import { ColDef } from 'ag-grid-community'
@@ -64,6 +64,7 @@ function Dispersion({ puntos, minimo, objetivo, alto = 360 }: { puntos: Punto[];
 }
 
 export default function ReporteIndicadores() {
+  useDocumentTitle('Indicadores de compras')
   const { op, f, setF, qs, err } = useFiltros('indicadores')
   const [modo, setModo] = useModoVista()
   const [alcance, setAlcance] = useLocalStorage<'tiendas' | 'cedi'>('ddmrp_gmroi_alcance', 'tiendas')

@@ -16,6 +16,7 @@ import { confirmar } from '../alertas'
 import { GuiaClasificacion } from '../guias'
 import { useEmpresa } from '../Empresa'
 import { BotonSolicitar } from '../Solicitudes'
+import { useDocumentTitle } from '../hooks'
 
 const COLOR_ABC: Record<string, string> = { I: '#1565c0', A: '#2e7d32', B: '#f9a825', C: '#9e9e9e', N: '#00acc1', D: '#6d4c41', S: '#8e24aa' }   // I azul; N cian para no confundirse
 const NOMBRE_ABC: Record<string, string> = {
@@ -31,17 +32,20 @@ const pill = (p: ICellRendererParams) => p.value == null ? '' :
   <Chip size="small" label={p.value} sx={{ height: 20, fontSize: 11, color: '#fff', bgcolor: COLOR_ABC[String(p.value)[0]] ?? '#999' }} />
 
 export default function Clasificacion() {
-  const [nivel, setNivel] = useState('item'); const [criterio, setCriterio] = useState('margen'); const [meses, setMeses] = useState(12)
-  const [corteA, setCorteA] = useState(80); const [corteB, setCorteB] = useState(95)
-  const [metodo, setMetodo] = useState<'pareto' | 'percentil'>('pareto')   // pareto: A/B/C por % acumulado · percentil: I/A/B/C por posición (límites inferiores)
-  const [pI, setPI] = useState(93); const [pA, setPA] = useState(75); const [pB, setPB] = useState(50)
-  const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>([]); const [labs, setLabs] = useState<string[]>([])
-  const [fc, setFc] = useState<{ plan: string; vals: string[] }[]>([{ plan: '', vals: [] }])   // filtros por criterio de items: planes distintos se combinan (Y), valores del mismo plan (O)
-  const [agrupar, setAgrupar] = useState(''); const [dentro, setDentro] = useState(false); const [soloCon, setSoloCon] = useState(false)   // soloCon: excluir items sin valor en los criterios elegidos
+  // estado guardado (recarga del switch «Ver solo CEDI»): sale como valor inicial de cada campo, sin un segundo render ni una consulta con valores por defecto
+  const g0 = useMemo(() => leerEstado<any>('clasificacion'), [])
+  useDocumentTitle('Clasificación ABC')
+  const [nivel, setNivel] = useState(g0?.nivel ?? 'item'); const [criterio, setCriterio] = useState(g0?.criterio ?? 'margen'); const [meses, setMeses] = useState(g0?.meses ?? 12)
+  const [corteA, setCorteA] = useState(g0?.corteA ?? 80); const [corteB, setCorteB] = useState(g0?.corteB ?? 95)
+  const [metodo, setMetodo] = useState<'pareto' | 'percentil'>(g0?.metodo ?? 'pareto')   // pareto: A/B/C por % acumulado · percentil: I/A/B/C por posición (límites inferiores)
+  const [pI, setPI] = useState(g0?.pI ?? 93); const [pA, setPA] = useState(g0?.pA ?? 75); const [pB, setPB] = useState(g0?.pB ?? 50)
+  const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>(g0?.bodegas ?? []); const [labs, setLabs] = useState<string[]>(g0?.labs ?? [])
+  const [fc, setFc] = useState<{ plan: string; vals: string[] }[]>(g0?.fc?.length ? g0.fc : [{ plan: '', vals: [] }])   // filtros por criterio de items: planes distintos se combinan (Y), valores del mismo plan (O)
+  const [agrupar, setAgrupar] = useState(g0?.agrupar ?? ''); const [dentro, setDentro] = useState(!!g0?.dentro); const [soloCon, setSoloCon] = useState(!!g0?.soloCon)   // soloCon: excluir items sin valor en los criterios elegidos
      // vista por dentro de un criterio; dentro = ABC recalculado en cada grupo
-  const [indInv, setIndInv] = useState(false)   // indicadores de inventario (estado hoy, sobran/faltan, GMROI, rotación, días…): apagado por defecto para no saturar
-  const [q, setQ] = useState(''); const [qd, setQd] = useState('')
-  const [abc, setAbc] = useState<string[]>([]); const [xyz, setXyz] = useState<string[]>([])
+  const [indInv, setIndInv] = useState(!!g0?.indInv)   // indicadores de inventario (estado hoy, sobran/faltan, GMROI, rotación, días…): apagado por defecto para no saturar
+  const [q, setQ] = useState(g0?.q ?? ''); const [qd, setQd] = useState(g0?.q ?? '')
+  const [abc, setAbc] = useState<string[]>(g0?.abc ?? []); const [xyz, setXyz] = useState<string[]>(g0?.xyz ?? [])
   const [opc, setOpc] = useState<any>({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
   const [d, setD] = useState<any>(null)
   const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [bajando, setBajando] = useState(false)
@@ -69,7 +73,6 @@ export default function Clasificacion() {
     setFc(c.fc?.length ? c.fc : [{ plan: '', vals: [] }]); setAgrupar(c.agrupar ?? ''); setDentro(!!c.dentro); setSoloCon(!!c.soloCon); setIndInv(!!c.indInv)
     setAbc(c.abc ?? []); setXyz(c.xyz ?? []); setQd(c.q ?? ''); setQ(c.q ?? '')
   }
-  useEffect(() => { const g = leerEstado<any>('clasificacion'); if (g) aplicar(g) }, [])   // recarga del switch «Ver solo CEDI»: se conservan los filtros
   useEffect(() => { guardarEstado('clasificacion', instantanea()) }, [JSON.stringify(instantanea())])
   const vistaSel = vistas.find(v => claveV(v) === sel)
   const modificada = !!vistaSel && JSON.stringify(instantanea()) !== JSON.stringify({ ...instantanea(), metodo: 'pareto', pI: 93, pA: 75, pB: 50, soloCon: false, indInv: false, ...vistaSel.config, empresa, fc: vistaSel.config.fc?.length ? vistaSel.config.fc : [{ plan: '', vals: [] }] })

@@ -5,6 +5,7 @@ import { tiendasDeEmpresa } from '../filtros'
 import { useEmpresa } from '../Empresa'
 import Calculando from '../Calculando'
 import { Apilado, Barras, corto } from '../Graficos'
+import { useDocumentTitle } from '../hooks'
 
 const COP = (v: number | null | undefined) => v == null ? '–' : '$' + Math.round(v).toLocaleString('es-CO')
 const NUM = (v: number | null | undefined, d = 0) => v == null ? '–' : Number(v).toLocaleString('es-CO', { maximumFractionDigits: d })
@@ -46,6 +47,7 @@ function BufferModelo({ b, inv, costo }: { b: { tor: number; toy: number; tog: n
 }
 
 export default function Tienda() {
+  useDocumentTitle('Por tienda')
   const { lista: emp } = useEmpresa()
   const [opc, setOpc] = useState<any>({ tiendas: [], laboratorios: [], ejecucion: null })
   const [bodega, setBodega] = useState<string>(() => { try { return localStorage.getItem('tienda_sel') || '' } catch { return '' } })
