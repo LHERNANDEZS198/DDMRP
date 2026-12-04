@@ -8,7 +8,7 @@ from ..db import pg
 from .. import reparto, bitacora
 from ..plano_siesa import co_derivado, generar_xlsx, notas_por_defecto
 from ..activos import solo_activos
-from ..rec_despacho import rec_primero
+from ..rec_despacho import liberar, rec_primero, registrar
 from ..security import usuario_actual, filtro_sql_permisos, exigir, requiere, empresas_permitidas
 from ..reglas_empresa import param
 
@@ -260,6 +260,7 @@ def reabrir(items: list[Clave], user=Depends(requiere("aprobar_despacho"))):
                           {"e": it.ejecucion_id, "p": it.producto_id, "b": it.bodega_id, "em": it.empresa}).rowcount
             n += k
             if k:
+                liberar(c, it.ejecucion_id, it.bodega_id, it.producto_id, it.empresa)      # el REC que esa fila habia apartado vuelve a estar disponible
                 cancelados.update(x[0] for x in envios if x[2] in ("error", "rechazada"))
         for i in cancelados:
             c.execute(text("UPDATE ddmrp.despacho_envio SET estado='cancelado', mensaje = COALESCE(mensaje, '') || ' · Cancelado: las filas se devolvieron a aprobadas', estado_bpm_fecha = now() WHERE id = :i"), {"i": i})
@@ -321,6 +322,12 @@ def marcar_enviadas(req: MarcarReq, user=Depends(requiere("aprobar_despacho", "d
         bajo, minimo, _ = tiendas_bajo_minimo(c, eid, req.bodegas, req.empresa)
         ok = [b for b in tiendas if b not in bajo]
         consumir_vectorizacion(c, eid, req.empresa, ok)
+        if ok:   # el plano ya salio por fuera: se anota cuanto REC lleva, como lo habria partido el plano
+            lin = c.execute(text(f"""SELECT s.bodega_id, s.producto_id, COALESCE(s.cantidad_aprobada, s.cantidad_sugerida) AS q, NULL AS co FROM ddmrp.sugerencias_envio s
+                                      WHERE s.ejecucion_id = :e AND s.estado = 'APROBADA' AND s.empresa = :emp AND s.bodega_id = ANY(:b)
+                                        AND COALESCE(s.cantidad_aprobada, s.cantidad_sugerida) >= 0.5 AND {CON_CEDI} AND {SIN_ENVIO} AND {ACTIVO}"""), {"e": eid, "b": ok, "emp": req.empresa}).all()
+            nuevas, usados = rec_primero(c, req.empresa, lin)
+            registrar(c, req.empresa, eid, nuevas, usados)
         n = c.execute(text("""UPDATE ddmrp.sugerencias_envio SET estado = 'ENVIADA'::ddmrp.estado_sugerencia
                               WHERE ejecucion_id = :e AND estado = 'APROBADA' AND bodega_id = ANY(:b) AND empresa = :emp"""), {"e": eid, "b": ok, "emp": req.empresa}).rowcount if ok else 0
     bitacora.evento("aprobacion", bitacora.usuario_de(user), f"Marcó como enviadas {n} filas de {len(ok)} tiendas" + (f"; {len(bajo)} tiendas bajo el mínimo no se enviaron" if bajo else ""),
@@ -366,6 +373,8 @@ def exportar_plano(req: PlanoReq, user=Depends(requiere("descargar_planos"))):
         for b in sorted({r[0] for r in rows}):
             exigir(user, b, None, "aprobacion")
         rows, rec_usados = rec_primero(c, req.empresa, rows)      # regla despacho_rec_primero: el REC con stock sale antes que el original
+        if req.marcar_enviadas:
+            registrar(c, req.empresa, eid, rows, rec_usados)      # lo que sale del REC se descuenta de su stock hasta el siguiente corte de inventario
         derivados = sorted({r[0] for r in rows if not r[3]})
         lineas = [(r[0], r[3] or co_derivado(r[0]), r[1], float(r[2])) for r in rows]
         fecha = req.fecha or date.today()

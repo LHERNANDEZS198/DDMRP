@@ -643,6 +643,13 @@ SENTENCIAS_COMPRAS = [
     """CREATE TABLE IF NOT EXISTS ddmrp.despacho_envio_linea (
          envio_id BIGINT NOT NULL REFERENCES ddmrp.despacho_envio(id) ON DELETE CASCADE, bodega_id TEXT NOT NULL, id_co TEXT, producto_id TEXT NOT NULL,
          cantidad NUMERIC(16,3) NOT NULL, PRIMARY KEY (envio_id, bodega_id, producto_id))""",
+    # Lo que ya salio del inventario de un REC (regla despacho_rec_primero) al marcar enviadas sin pasar por el BPM (en el BPM ya queda en despacho_envio_linea):
+    # se descuenta del stock del REC hasta que el siguiente corte de inventario lo refleje. Se borra al reabrir la fila.
+    """CREATE TABLE IF NOT EXISTS ddmrp.despacho_rec_salida (
+         id BIGSERIAL PRIMARY KEY, empresa TEXT NOT NULL, ejecucion_id BIGINT NOT NULL, bodega_id TEXT NOT NULL, original_id TEXT NOT NULL, rec_id TEXT NOT NULL,
+         cantidad NUMERIC(16,3) NOT NULL, creado TIMESTAMPTZ NOT NULL DEFAULT now())""",
+    "CREATE INDEX IF NOT EXISTS despacho_rec_salida_rec ON ddmrp.despacho_rec_salida (empresa, rec_id, creado)",
+    "CREATE INDEX IF NOT EXISTS despacho_rec_salida_fila ON ddmrp.despacho_rec_salida (ejecucion_id, bodega_id, original_id)",
     "INSERT INTO ddmrp.parametro VALUES ('despacho_destino', 0, 'Despacho a Siesa: 0 = solo archivo plano de Excel (no se envia nada por web service), 1 = enviar al BPM, que lo crea en Siesa') ON CONFLICT DO NOTHING",
     "INSERT INTO ddmrp.parametro VALUES ('despacho_requiere_aprobacion', 0, 'Despacho a Siesa por el BPM: 0 = se crea en Siesa sin pasar por una aprobacion (la aprobacion ya se hizo en la matriz), 1 = el BPM exige que un aprobador lo revise antes') ON CONFLICT DO NOTHING",
     "INSERT INTO ddmrp.parametro VALUES ('despacho_rec_primero', 1, 'Despacho: 1 = al abastecer, el item REC (recodificado) con inventario en el CEDI sale ANTES que el original, para evacuarlo (el calculo sigue sumandolos); 0 = todo se envia con la referencia del original') ON CONFLICT DO NOTHING",

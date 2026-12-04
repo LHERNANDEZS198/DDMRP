@@ -1,8 +1,11 @@
 """Solicitudes de cambio: un grupo con el permiso «solicitar_cambios» pide agregar o quitar NxP (condenados) y/o compras (items que se compran) a nivel de
 laboratorio o item, y NxP tambien por tienda-item; otro grupo con «aprobar_cambios» las aprueba o rechaza. Al aprobar, el cambio se aplica solo y queda en config_audit."""
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy import text
+from .. import excel
 from ..db import pg
 from ..security import permisos, requiere, EMPRESAS
 
@@ -95,6 +98,18 @@ def _puede(user) -> tuple[bool, list[str]]:
     return "solicitar_cambios" in p, [t for t, k in (("nxp", "aprobar_cambios"), ("compras", "aprobar_compras")) if k in p]
 
 
+_SELECT = """SELECT s.id, s.empresa, s.tipo, s.accion, s.nivel, s.laboratorio, s.producto_id, s.bodega_id, s.motivo, s.estado, s.solicitante, s.fecha_solicitud,
+                   s.resuelto_por, s.fecha_resuelto, s.nota_resolucion, s.aplicado, s.visto_solicitante,
+                   COALESCE(mi.descripcion, lb.nombre) AS descripcion, mb.descripcion AS bodega_nombre,
+                   COALESCE(NULLIF(us.nombre, ''), s.solicitante) AS solicitante_nombre, COALESCE(NULLIF(ur.nombre, ''), s.resuelto_por) AS resuelto_por_nombre
+            FROM ddmrp.solicitud_cambio s
+            LEFT JOIN ddmrp.usuario us ON us.usuario_id = s.solicitante
+            LEFT JOIN ddmrp.usuario ur ON ur.usuario_id = s.resuelto_por
+            LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = s.empresa AND mi.producto_id = s.producto_id
+            LEFT JOIN ddmrp.laboratorio lb ON lb.codigo = s.laboratorio
+            LEFT JOIN ddmrp.maestro_bodega mb ON mb.empresa = s.empresa AND mb.bodega_id = s.bodega_id"""
+
+
 @router.get("")
 def listar(estado: str = "pendiente", user=Depends(requiere("solicitar_cambios", "aprobar_cambios", "aprobar_compras"))):
     solicita, aprueba = _puede(user)
@@ -105,22 +120,44 @@ def listar(estado: str = "pendiente", user=Depends(requiere("solicitar_cambios",
     w.append("(s.solicitante = :u OR s.tipo = ANY(CAST(:tp AS text[])))"); p["u"] = user["id"]; p["tp"] = aprueba
     with pg.connect() as c:
         filas = [dict(r) for r in c.execute(text(f"""
-            SELECT s.id, s.empresa, s.tipo, s.accion, s.nivel, s.laboratorio, s.producto_id, s.bodega_id, s.motivo, s.estado, s.solicitante, s.fecha_solicitud,
-                   s.resuelto_por, s.fecha_resuelto, s.nota_resolucion, s.aplicado, s.visto_solicitante,
-                   COALESCE(mi.descripcion, lb.nombre) AS descripcion, mb.descripcion AS bodega_nombre,
-                   COALESCE(NULLIF(us.nombre, ''), s.solicitante) AS solicitante_nombre, COALESCE(NULLIF(ur.nombre, ''), s.resuelto_por) AS resuelto_por_nombre
-            FROM ddmrp.solicitud_cambio s
-            LEFT JOIN ddmrp.usuario us ON us.usuario_id = s.solicitante
-            LEFT JOIN ddmrp.usuario ur ON ur.usuario_id = s.resuelto_por
-            LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = s.empresa AND mi.producto_id = s.producto_id
-            LEFT JOIN ddmrp.laboratorio lb ON lb.codigo = s.laboratorio
-            LEFT JOIN ddmrp.maestro_bodega mb ON mb.empresa = s.empresa AND mb.bodega_id = s.bodega_id
+            {_SELECT}
             WHERE {' AND '.join(w)} ORDER BY s.id DESC LIMIT 2000"""), p).mappings()]
     for f in filas:
         for k in ("fecha_solicitud", "fecha_resuelto"):
             if f.get(k) is not None:
                 f[k] = f[k].isoformat(sep=" ", timespec="minutes")
     return {"filas": filas, "puede_aprobar": aprueba, "puede_solicitar": solicita}
+
+
+class ExcelIn(BaseModel):
+    ids: list[int] = Field(max_length=5000)      # las solicitudes que se ven en la tabla (ya filtradas y ordenadas), en ese orden
+
+
+@router.post("/excel")
+def excel_solicitudes(req: ExcelIn, user=Depends(requiere("solicitar_cambios", "aprobar_cambios", "aprobar_compras"))):
+    """Excel de las solicitudes que el usuario ve en la tabla (con sus filtros y su orden). Solo salen las que puede ver: las suyas y, si aprueba, las de los tipos que aprueba."""
+    if not req.ids:
+        raise HTTPException(400, "No hay solicitudes para exportar")
+    _, aprueba = _puede(user)
+    with pg.connect() as c:
+        filas = [dict(r) for r in c.execute(text(f"""{_SELECT}
+            WHERE s.id = ANY(CAST(:ids AS bigint[])) AND (s.solicitante = :u OR s.tipo = ANY(CAST(:tp AS text[])))
+            ORDER BY array_position(CAST(:ids AS bigint[]), s.id::bigint)"""), {"ids": req.ids, "u": user["id"], "tp": aprueba}).mappings()]
+    mapas = {"tipo": {"nxp": "NxP", "compras": "Compras"}, "accion": {"agregar": "Agregar", "quitar": "Quitar"},
+             "nivel": {"laboratorio": "Laboratorio", "item": "Item", "tienda_item": "Tienda-item"}}
+    for f in filas:
+        for k, m in mapas.items():
+            f[k] = m.get(f[k], f[k])
+    wb = excel.libro()
+    excel.hoja(wb, "Solicitudes", [
+        {"t": "#", "k": "id", "f": "int", "w": 7}, {"t": "Estado", "k": "estado", "w": 11}, {"t": "Solicitada", "k": "fecha_solicitud", "w": 17}, {"t": "Solicitante", "k": "solicitante_nombre", "w": 28},
+        {"t": "Empresa", "k": "empresa", "w": 9}, {"t": "Tipo", "k": "tipo", "w": 10}, {"t": "Acción", "k": "accion", "w": 10}, {"t": "Nivel", "k": "nivel", "w": 12},
+        {"t": "Laboratorio", "k": "laboratorio", "w": 12}, {"t": "Tienda", "k": "bodega_id", "w": 9}, {"t": "Nombre tienda", "k": "bodega_nombre", "w": 24},
+        {"t": "Item", "k": "producto_id", "w": 11}, {"t": "Descripción", "k": "descripcion", "w": 42}, {"t": "Motivo", "k": "motivo", "w": 36},
+        {"t": "Resuelta por", "k": "resuelto_por_nombre", "w": 28}, {"t": "Resuelta", "k": "fecha_resuelto", "w": 17}, {"t": "Nota", "k": "nota_resolucion", "w": 30}, {"t": "Qué se aplicó", "k": "aplicado", "w": 44},
+    ], filas, fijar=1)
+    return Response(excel.a_bytes(wb), media_type=excel.XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="Solicitudes_{datetime.now():%Y%m%d_%H%M}.xlsx"'})
 
 
 @router.get("/contadores")

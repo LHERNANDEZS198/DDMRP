@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ColDef } from 'ag-grid-community'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ColDef, GridApi } from 'ag-grid-community'
 import { Box, Button, Chip, Tab, Tabs, TextField, Typography, Alert } from '@mui/material'
 import Tabla from '../Tabla'
-import { api } from '../api'
+import { api, descargar } from '../api'
 import { useDocumentTitle } from '../hooks'
 
 const COLOR: Record<string, string> = { pendiente: '#f9a825', aprobada: '#2e7d32', rechazada: '#c62828', cancelada: '#9e9e9e' }
@@ -13,6 +13,7 @@ export default function Solicitudes() {
   const [estado, setEstado] = useState('pendiente')
   const [d, setD] = useState<{ filas: any[]; puede_aprobar: boolean; puede_solicitar: boolean }>({ filas: [], puede_aprobar: false, puede_solicitar: false })
   const [sel, setSel] = useState<any[]>([]); const [nota, setNota] = useState('')
+  const grid = useRef<GridApi | null>(null); const [bajando, setBajando] = useState(false)
   const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [ok, setOk] = useState('')
   const cargar = () => {
     setCargando(true); setErr('')
@@ -20,6 +21,13 @@ export default function Solicitudes() {
   }
   useEffect(cargar, [estado])
   useEffect(() => { api('/solicitudes/vistas', { method: 'POST' }).then(() => window.dispatchEvent(new Event('solicitudes-cambio'))).catch(() => {}) }, [])
+  // Excel de lo que se ve: solo las filas que pasan los filtros de la tabla, en el orden en que están
+  const bajarExcel = async () => {
+    const ids: number[] = []; grid.current?.forEachNodeAfterFilterAndSort(n => { if (n.data?.id != null) ids.push(n.data.id) })
+    if (!ids.length) { setErr('No hay solicitudes para exportar'); return }
+    setErr(''); setBajando(true)
+    try { await descargar('/solicitudes/excel', { ids }) } catch (e: any) { setErr(e.message) } finally { setBajando(false) }
+  }
   const pend = sel.filter(s => s.estado === 'pendiente')
   const accionar = async (accion: 'aprobar' | 'rechazar' | 'cancelar') => {
     setErr(''); setOk('')
@@ -64,11 +72,12 @@ export default function Solicitudes() {
           <Button size="small" variant="outlined" color="error" disabled={!pend.length} onClick={() => accionar('rechazar')}>Rechazar ({pend.length})</Button>
         </>}
         {!d.puede_aprobar && d.puede_solicitar && <Button size="small" variant="outlined" disabled={!pend.length} onClick={() => accionar('cancelar')}>Cancelar las marcadas ({pend.length})</Button>}
+        <Button size="small" variant="outlined" disabled={bajando || !d.filas.length} onClick={bajarExcel}>{bajando ? 'Generando…' : 'Excel'}</Button>
         <Typography variant="caption" color="text.secondary">{d.filas.length.toLocaleString()} solicitudes{d.puede_aprobar ? '' : ' tuyas'}</Typography>
       </Box>
       <Box className="ag-theme-quartz" sx={{ flex: 1, minHeight: 300 }}>
         <Tabla memoria="solicitudes" cargando={cargando} vacio="No hay solicitudes en esta vista" rowData={d.filas} columnDefs={cols} rowSelection="multiple" suppressRowClickSelection
-          onSelectionChanged={e => setSel(e.api.getSelectedRows())} defaultColDef={{ resizable: true, sortable: true }} />
+          onGridReady={e => { grid.current = e.api }} onSelectionChanged={e => setSel(e.api.getSelectedRows())} defaultColDef={{ resizable: true, sortable: true }} />
       </Box>
     </Box>)
 }
