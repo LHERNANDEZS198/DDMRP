@@ -26,7 +26,7 @@ import { useDocumentTitle } from '../hooks'
 type Filtros = { tienda: boolean; item: boolean; lab: boolean; texto: boolean; empresa?: boolean; empresa_opc?: boolean; mes?: boolean }
 type Tienda = { bodega_id: string; nombre: string | null; empresa: string | null }
 type Lab = { codigo: string; nombre: string | null }
-type Def = { grupo?: string; solo_existentes?: boolean; lectura?: { k: string; t: string }[]; ayuda: string; filtros: Filtros; todas?: boolean; clave: string; label: string; llave: string[]; editable: string[]; tipos: Record<string, string>; sin_reemplazo: boolean; puede_vaciar?: boolean }
+type Def = { solo_lectura?: boolean; grupo?: string; solo_existentes?: boolean; lectura?: { k: string; t: string }[]; ayuda: string; filtros: Filtros; todas?: boolean; clave: string; label: string; llave: string[]; editable: string[]; tipos: Record<string, string>; sin_reemplazo: boolean; puede_vaciar?: boolean }
 
 
 const OPERADORES: { v: string; t: string; solo?: 'txt' | 'num' }[] = [
@@ -44,7 +44,7 @@ const resumen = (r: any) =>
 
 /** `grupo`: 'ddmrp' (maestros de abastecimiento a tiendas) o 'compras' (maestros del area de compras): dos pantallas con la misma tabla. */
 function ConfigTabla({ grupo = 'ddmrp' }: { grupo?: 'ddmrp' | 'compras' }) {
-  const { puede } = useYo(); const pCarga = puede(grupo === 'compras' ? 'cargar_maestros_compras' : 'cargar_maestros'); const pSync = grupo === 'ddmrp' && puede('sincronizar_siesa'); const pItems = puede('sincronizar_siesa')   // «Traer items de Siesa» tambien en los maestros de compras (alli se crea el item_compra de cada item nuevo)
+  const { puede } = useYo(); const pCarga0 = puede(grupo === 'compras' ? 'cargar_maestros_compras' : 'cargar_maestros'); const pSync = grupo === 'ddmrp' && puede('sincronizar_siesa'); const pItems = puede('sincronizar_siesa')   // «Traer items de Siesa» tambien en los maestros de compras (alli se crea el item_compra de cada item nuevo)
   const [defs, setDefs] = useState<Def[]>([])
   // ?maestro=proveedores&q=900123456 (enlaces desde Necesidades de compra): abre ese maestro ya filtrado por el texto
   const nav = useNavigate()
@@ -93,6 +93,7 @@ function ConfigTabla({ grupo = 'ddmrp' }: { grupo?: 'ddmrp' | 'compras' }) {
   const [grid, setGrid] = useState<GridApi | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const def = defs.find(d => d.clave === sel)
+  const pCarga = pCarga0 && !def?.solo_lectura      // los maestros de solo consulta no se cargan, pegan, editan ni vacían
 
   const [opc, setOpc] = useState<{ tiendas: Tienda[]; laboratorios: Lab[] }>({ tiendas: [], laboratorios: [] })
   useEffect(() => { api('/maestros').then((x: Def[]) => { const mios = x.filter(d => (d.grupo ?? 'ddmrp') === grupo); setDefs(mios); if (mios.length && !mios.some(d => d.clave === inicial)) setSel(mios[0].clave) }); api('/maestros/_opciones').then(setOpc).catch(() => {}) }, [])
@@ -110,7 +111,7 @@ function ConfigTabla({ grupo = 'ddmrp' }: { grupo?: 'ddmrp' | 'compras' }) {
   useEffect(() => { const t = setTimeout(cargar, f.texto || f.val ? 350 : 0); return () => clearTimeout(t) }, [sel, JSON.stringify(f), empG, estado, defs.length, orden.col, orden.desc])
 
   const columnasFiltro = useMemo(() => def ? [...new Set([...def.llave, ...def.editable])] : [], [def])
-  const colTexto = (c: string) => !def || def.tipos[c] === 'txt' || (!(c in def.tipos) && c !== 'dia')   // columna de texto (las numéricas son editables num/int o la llave dia)
+  const colTexto = (c: string) => !def || def.tipos[c] === 'txt' || (!(c in def.tipos) && !['dia', 'id', 'ejecucion_id', 'cantidad'].includes(c))   // columna de texto (las numéricas son editables num/int o la llave dia)
   const rowKeys = rows[0] ? Object.keys(rows[0]).join(',') : ''   // las columnas solo cambian si cambian los campos, no con cada recarga (así no se pierde el orden elegido)
   const cols: ColDef[] = useMemo(() => {
     if (!def) return []

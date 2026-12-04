@@ -18,7 +18,7 @@ router = APIRouter(prefix="/maestros", tags=["maestros"])
 # tipo -> cast SQL
 CAST = {"num": "numeric", "int": "smallint", "txt": "text"}
 # tipo de las columnas llave que no son texto
-TIPO_LLAVE = {"dia": "int"}
+TIPO_LLAVE = {"dia": "int", "id": "num", "ejecucion_id": "num", "cantidad": "num"}      # id/ejecucion_id/cantidad: columnas de solo lectura de «rec-salidas»
 # columnas llave cuyo valor numerico de Excel pierde ceros a la izquierda -> se rellenan
 ANCHO = {"producto_id": 6, "empresa": 2, "sucursal": 3, "plan_id": 3, "criterio_id": 4}
 
@@ -119,6 +119,10 @@ MAESTROS = {
     "items-rec": dict(
         label="Items REC: cada item REC y su original (el SKU sin el primer digito)", tabla="ddmrp.item_rec",
         llave=["empresa", "rec_id"], editable={"original_id": "txt"}, bodega=None, producto=None, global_=True),
+    "rec-salidas": dict(
+        label="Salidas de REC: lo que ya salió de cada item REC al despachar (regla «REC primero») y que el inventario aún no refleja", tabla="ddmrp.despacho_rec_salida",
+        llave=["id", "creado", "empresa", "bodega_id", "original_id", "rec_id", "cantidad", "ejecucion_id"], editable={}, bodega="bodega_id", producto=None,
+        solo_lectura=True, sin_reemplazo=True, buscar=["rec_id", "original_id", "bodega_id"], orden_defecto="id"),     # solo consulta: lo escribe el despacho, no se carga ni se edita
     "criterios-filtros": dict(
         label="Criterios de items que salen en los filtros (1 = sale · 0 = no sale)", tabla="ddmrp.criterio_plan",
         llave=["empresa", "plan_id"], editable={"en_filtros": "int"}, bodega=None, producto=None, global_=True,
@@ -149,7 +153,7 @@ MAESTROS = {
 # Items de suministros (categorias de «Origen por categoria»): la misma tabla y pantalla que «items», filtrada a esos items y con su bodega de origen y su stock
 MAESTROS["items-suministros"] = {**MAESTROS["items"], "label": "Items de suministros y publicidad: los de las categorías de «Origen por categoría» (bodega SM003 / SM001)"}
 
-SIN_VACIAR = {"items", "items-suministros", "factores", "parametros", "items-compras"}   # se llenan desde Siesa o son del modelo: no se vacian desde la pantalla
+SIN_VACIAR = {"items", "items-suministros", "factores", "parametros", "items-compras", "rec-salidas"}   # se llenan desde Siesa o son del modelo: no se vacian desde la pantalla
 OPS = {"eq": "=", "ne": "<>", "gt": ">", "lt": "<", "ge": ">=", "le": "<="}
 
 AYUDA = {
@@ -181,6 +185,9 @@ AYUDA = {
     "laboratorio-sin-envio": "Laboratorios (el código de la columna Laboratorio del maestro de items, ej. 1781 o 181) que no se envían: sus items no se sugieren en la Matriz de despacho, "
                              "no compiten por el stock del CEDI y no salen en el plano de Siesa. Se aplica en la próxima corrida del motor (la matriz y el plano lo respetan de inmediato).",
     "items": "Descripción y laboratorio de cada item; los demás criterios vienen de Siesa con 'Traer items'. El laboratorio define los permisos por categoría y los filtros del Control.",
+    "rec-salidas": "Solo consulta. Cada vez que un despacho pasa a ENVIADA sin el BPM (plano con «marcar enviadas» o «Marcar como enviadas») y la regla «Despacho: sacar primero el REC» saca unidades de un item REC, queda aquí: tienda, item original, REC y cantidad. "
+                   "Esas unidades se descuentan del inventario del REC en el CEDI hasta que el siguiente corte de inventario las refleje, para no despachar dos veces el mismo stock. Los envíos por el BPM no pasan por aquí: sus líneas viven en el envío. "
+                   "Si reabres una fila (de ENVIADA a APROBADA) sus filas se borran solas.",
     "items-rec": "Items cuya descripción empieza por REC (ej. 2190340 REC CALENDULA...): cuentan como su original (190340, el SKU sin el primer dígito). Su inventario, tránsito y ventas se suman al original y el REC sale del cálculo. "
                  "El ETL detecta los pares solo (origen auto) cuando el original existe en Siesa; aquí puedes agregar o corregir uno a mano (origen manual, no lo pisa el ETL). Se aplica con la regla 'Items REC se suman a su original'. Para despachar, el stock debe estar físicamente bajo el SKU original en Siesa.",
     "cedis": "CEDIs (bodegas desde donde se despacha a las tiendas), uno por empresa y código de bodega, ej. empresa 05 PT001. La bitácora dice qué CEDI abastece a cada tienda. "
@@ -235,6 +242,8 @@ def _grupo(d: dict) -> str:
 def _def_para(nombre: str, user, escritura: bool = False) -> dict:
     """El maestro, solo si el perfil del usuario tiene permiso sobre SU grupo (ver o, con escritura, cargar)."""
     d = _def(nombre)
+    if escritura and d.get("solo_lectura"):
+        raise HTTPException(403, "Este maestro es de solo consulta: lo escribe el despacho")
     ver, esc = PERM_GRUPO[_grupo(d)]
     if not permisos(user["id"]).intersection(esc if escritura else ver):
         raise HTTPException(403, f"Tu perfil no tiene permiso sobre los maestros de {_grupo(d)}")
@@ -321,7 +330,7 @@ def listar_maestros(user=Depends(requiere("ver_maestros", "cargar_maestros", "ve
     mios = permisos(user["id"])
     return [{"clave": k, "grupo": _grupo(v), "label": v["label"], "llave": v["llave"], "editable": list(v["editable"]),
              "tipos": v["editable"], "sin_reemplazo": bool(v.get("sin_reemplazo")), "todas": bool(v.get("todas")),
-             "solo_existentes": bool(v.get("solo_existentes")), "lectura": [{"k": a, "t": b} for a, b in v.get("lectura", [])],
+             "solo_lectura": bool(v.get("solo_lectura")), "solo_existentes": bool(v.get("solo_existentes")), "lectura": [{"k": a, "t": b} for a, b in v.get("lectura", [])],
              "ayuda": AYUDA.get(k, ""),
              "puede_vaciar": not v.get("sin_reemplazo") and k not in SIN_VACIAR,
              "filtros": {"tienda": bool(v.get("bodega")), "item": bool(v.get("producto")) or k in ("items", "items-suministros"),
@@ -463,6 +472,8 @@ def leer(nombre: str, response: Response, bodega_id: str | None = None, producto
               "AND oc3.criterio_id = ic3.criterio_id WHERE ic3.empresa = t.empresa AND ic3.producto_id = t.producto_id)")
     # orden en el servidor (la pantalla solo trae un pedazo cuando el maestro es grande): solo por columnas de la tabla
     propias = set(d["llave"]) | set(d["editable"])
+    if not orden and d.get("orden_defecto"):    # lo mas reciente primero (maestros de registro)
+        orden, desc = d["orden_defecto"], True
     primero = f"t.{orden} {'DESC' if desc else 'ASC'}, " if orden in propias else ""
     sql = f"SELECT {sel} FROM {d['tabla']} t {join} WHERE {w} ORDER BY {primero}{', '.join('t.' + c for c in d['llave'])} LIMIT :lim"
     with pg.connect() as c:
