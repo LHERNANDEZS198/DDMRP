@@ -101,13 +101,19 @@ def _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limite:
     tiendas AS (   -- inventario de todas las tiendas de la empresa (sin el CEDI) en la ultima corrida
       SELECT e.empresa, e.producto_id, sum(e.inventario) AS inv FROM ddmrp.sugerencias_envio e
       WHERE e.ejecucion_id = {ULTIMA} AND NOT EXISTS (SELECT 1 FROM ddmrp.maestro_cedi mc WHERE mc.empresa = e.empresa AND mc.bodega_id = e.bodega_id)
-      GROUP BY 1, 2)
+      GROUP BY 1, 2),
+    vent4 AS (   -- venta de los ultimos meses que entran al ADU (4), partida en tiendas y venta directa del CEDI (su propia bodega y las bodegas que venden por factura: domicilios, web, Melonn…)
+      SELECT o.empresa, a.producto_id, sum(a.cantidad) AS total,
+             sum(a.cantidad) FILTER (WHERE o.origen <> o.cedi AND NOT EXISTS (SELECT 1 FROM ddmrp.bodega_factura bf WHERE bf.empresa = o.empresa AND bf.bodega_id = o.origen)) AS tiendas
+      FROM ddmrp.ventas_mensual a JOIN ddmrp.v_origen_cedi o ON o.empresa = a.empresa AND o.origen = a.bodega_id
+      WHERE a.mes >= :mes4 GROUP BY 1, 2)
       SELECT s.empresa, s.bodega_id, s.producto_id, mi.descripcion, COALESCE(mi.categoria, '') AS lab_cod, lb.nombre AS lab_nombre, {CAT_NOM} AS categoria, {CONSIG} AS consignacion,
              ic.proveedor_id, ic.sucursal, pv.nombre AS proveedor_nombre, COALESCE(pv.activo, 1) AS prov_activo, COALESCE(pv.redondeo, 'arriba') AS redondeo,
              pv.pedido_minimo::float8 AS pedido_minimo,
              s.frecuencia::float8 AS frecuencia, s.unidad_despacho::float8 AS unidad_despacho, s.demanda_calificada::float8 AS demanda_calificada,
              COALESCE(s.regla_objetivo, 0)::int AS regla_objetivo, s.condenado::int AS condenado,
-             s.adu::float8 AS adu, s.lead_time::float8 AS lead_time, s.inventario::float8 AS inventario, COALESCE(tn.inv, 0)::float8 AS inventario_tiendas, s.en_transito::float8 AS en_transito, s.flujo_neto::float8 AS flujo_neto,
+             s.adu::float8 AS adu, ROUND(s.adu::numeric * COALESCE(LEAST(1, GREATEST(0, v4.tiendas / NULLIF(v4.total, 0))), 1), 2)::float8 AS adu_tiendas,
+             (ROUND(s.adu::numeric, 2) - ROUND(s.adu::numeric * COALESCE(LEAST(1, GREATEST(0, v4.tiendas / NULLIF(v4.total, 0))), 1), 2))::float8 AS adu_cedi, s.lead_time::float8 AS lead_time, s.inventario::float8 AS inventario, COALESCE(tn.inv, 0)::float8 AS inventario_tiendas, s.en_transito::float8 AS en_transito, s.flujo_neto::float8 AS flujo_neto,
              s.tor::float8 AS tor, s.toy_aj::float8 AS toy_aj, s.tog_aj::float8 AS tog_aj, s.pct_buffer::float8 AS pct_buffer, s.zona::text AS zona, s.cantidad_sugerida::float8 AS qty_buffer,
              COALESCE(NULLIF(ic.moq, 0), 1)::float8 AS moq, pv.frecuencia::float8 AS frecuencia_proveedor,
              COALESCE(NULLIF(ic.unidad_pedido, 0), 1)::float8 AS unidad_pedido, COALESCE(NULLIF(ic.unidad_empaque, 0), 1)::float8 AS unidad_empaque,
@@ -125,8 +131,9 @@ def _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limite:
       LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = s.empresa AND mi.producto_id = s.producto_id
       LEFT JOIN ddmrp.laboratorio lb ON lb.empresa = mi.empresa AND lb.codigo = mi.categoria
       LEFT JOIN hist h ON h.empresa = s.empresa AND h.producto_id = s.producto_id
-      LEFT JOIN tiendas tn ON tn.empresa = s.empresa AND tn.producto_id = s.producto_id"""
-    p["mes12"] = _mes_hace(11)
+      LEFT JOIN tiendas tn ON tn.empresa = s.empresa AND tn.producto_id = s.producto_id
+      LEFT JOIN vent4 v4 ON v4.empresa = s.empresa AND v4.producto_id = s.producto_id"""
+    p["mes12"] = _mes_hace(11); p["mes4"] = _mes_hace(3)      # 4 = meses que entran al ADU del motor
     prov_cond = _csv(proveedores)
     with pg.connect() as c:
         cfgs = {e: _config(c, e) for e in (_csv(empresa) or ["05", "21"])}     # cada empresa con sus reglas de compras
@@ -355,7 +362,7 @@ def necesidades_excel(empresa: str | None = None, proveedores: str | None = None
     excel.hoja(wb, "Detalle", [
         {"t": "Producto (SKU)", "k": "producto_id", "w": 12}, {"t": "Descripción", "k": "descripcion", "w": 40}, {"t": "Empresa", "k": "empresa", "w": 9},
         {"t": "NIT", "k": "proveedor_id", "w": 13}, {"t": "Proveedor", "k": "proveedor_nombre", "w": 32}, {"t": "Categoría", "k": "categoria", "w": 24}, {"t": "Laboratorio", "k": "lab_nombre", "w": 20},
-        {"t": "Zona", "k": "zona", "w": 11, "zona": True}, {"t": "ADU (u/mes)", "k": "adu", "f": "dec1", "w": 11}, {"t": "Lead time (d)", "k": "lead_time", "f": "int", "w": 9},
+        {"t": "Zona", "k": "zona", "w": 11, "zona": True}, {"t": "ADU (u/mes)", "k": "adu", "f": "dec2", "w": 11}, {"t": "ADU CEDI", "k": "adu_cedi", "f": "dec2", "w": 10}, {"t": "ADU tiendas", "k": "adu_tiendas", "f": "dec2", "w": 11}, {"t": "Lead time (d)", "k": "lead_time", "f": "int", "w": 9},
         {"t": "Inventario CEDI", "k": "inventario", "f": "int", "w": 11}, {"t": "Inventario tiendas", "k": "inventario_tiendas", "f": "int", "w": 11}, {"t": "Tránsito", "k": "en_transito", "f": "int", "w": 10}, {"t": "Flujo neto", "k": "flujo_neto", "f": "int", "w": 11},
         {"t": "TOG aj.", "k": "tog_aj", "f": "int", "w": 10}, {"t": "Cobertura (días)", "k": "cobertura_dias", "f": "dec1", "w": 11},
         {"t": "Pide el buffer", "k": "qty_buffer", "f": "int", "w": 11}, {"t": "Unidad de pedido", "k": "unidad_pedido", "f": "dec2", "w": 10}, {"t": "MOQ (u.)", "k": "moq", "f": "dec2", "w": 9}, {"t": "A pedir", "k": "qty_pedir", "f": "int", "w": 10},
@@ -364,7 +371,7 @@ def necesidades_excel(empresa: str | None = None, proveedores: str | None = None
         {"t": "Valor sin IVA", "k": "valor", "f": "cop", "w": 14}, {"t": "IVA % (est.)", "k": "iva_tasa", "f": "dec1", "w": 9}, {"t": "Total", "k": "total", "f": "cop", "w": 14}, {"t": "Alertas", "k": "alertas", "w": 34}], r["filas"], fijar=2)
     excel.hoja(wb, "Sin proveedor", [
         {"t": "Producto (SKU)", "k": "producto_id", "w": 12}, {"t": "Descripción", "k": "descripcion", "w": 40}, {"t": "Empresa", "k": "empresa", "w": 9}, {"t": "Categoría", "k": "categoria", "w": 24},
-        {"t": "Laboratorio", "k": "lab_nombre", "w": 20}, {"t": "Zona", "k": "zona", "w": 11, "zona": True}, {"t": "ADU (u/mes)", "k": "adu", "f": "dec1", "w": 11},
+        {"t": "Laboratorio", "k": "lab_nombre", "w": 20}, {"t": "Zona", "k": "zona", "w": 11, "zona": True}, {"t": "ADU (u/mes)", "k": "adu", "f": "dec2", "w": 11}, {"t": "ADU CEDI", "k": "adu_cedi", "f": "dec2", "w": 10}, {"t": "ADU tiendas", "k": "adu_tiendas", "f": "dec2", "w": 11},
         {"t": "Flujo neto", "k": "flujo_neto", "f": "int", "w": 11}, {"t": "Pide el buffer", "k": "qty_buffer", "f": "int", "w": 11}], r["sin_proveedor"]["filas"], fijar=2)
     cfg = r["config"]; t = r["totales"]
     excel.hoja_texto(wb, "Filtros", [
