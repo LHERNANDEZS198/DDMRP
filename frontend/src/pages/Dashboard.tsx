@@ -7,7 +7,7 @@ import { api } from '../api'
 import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import { ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
-import { useDebouncedValue, useDocumentTitle } from '../hooks'
+import { useDebouncedValue, useDocumentTitle, useConsulta, useControlFiltros } from '../hooks'
 
 const num = (p: any) => p.value == null ? '' : Number(p.value).toLocaleString('es-CO', { maximumFractionDigits: 2 })
 const COP = (p: any) => p.value == null ? '' : '$' + Math.round(p.value).toLocaleString('es-CO')
@@ -41,16 +41,16 @@ const AYUDA_ZONA: Record<string, string> = {
   VERDE: 'Zona sana: hay inventario suficiente, no se pide.',
   EXCESO: 'Por encima del tope del buffer: hay de más (capital inmovilizado).' }
 
+type ResZona = { zona: string; n: number; sobran_costo: number; faltan_costo: number; sin_costo: number }
+type ListaZona = { total: number; filas: any[]; totales?: any }
+const RES0: ResZona[] = []; const LISTA0: ListaZona = { total: 0, filas: [] }
+
 export default function Dashboard() {
   useDocumentTitle('Alertas')
-  const [res, setRes] = useState<{ zona: string; n: number; sobran_costo: number; faltan_costo: number; sin_costo: number }[]>([])
-  const [d, setD] = useState<{ total: number; filas: any[]; totales?: any }>({ total: 0, filas: [] })
-  const [cargando, setCargando] = useState(true)
   const [zona, setZona] = useState('ROJA')   // zona cuya lista se ve abajo (clic en una tarjeta)
-  const [opc, setOpc] = useState<any>({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
+  const { opc } = useControlFiltros({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
   const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>([]); const [labs, setLabs] = useState<string[]>([])
   const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([]); const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)
-  useEffect(() => { api('/control/filtros').then(setOpc).catch(() => {}) }, [])
   // los filtros se resuelven en el servidor (mismos que Control DDMRP) y valen para las tarjetas y para la lista
   const qs = useMemo(() => {
     const p = new URLSearchParams()
@@ -58,12 +58,8 @@ export default function Dashboard() {
     if (q.trim()) p.set('q', q.trim()); if (plan && crit.length) p.set('crit', crit.map(v => `${plan}:${v}`).join(','))
     return p.toString()
   }, [empresa, bodegas, labs, q, plan, crit])
-  useEffect(() => {
-    let vivo = true; setCargando(true)
-    Promise.all([api('/alertas/resumen?' + qs), api('/alertas/zona-roja?' + qs + (qs ? '&' : '') + 'zona=' + zona)])
-      .then(([r, z]) => { if (vivo) { setRes(r); setD(z) } }).catch(() => {}).finally(() => vivo && setCargando(false))
-    return () => { vivo = false }
-  }, [qs, zona])
+  const { datos: dd, cargando } = useConsulta(['dashboard', qs, zona], () => Promise.all([api<ResZona[]>('/alertas/resumen?' + qs), api<ListaZona>('/alertas/zona-roja?' + qs + (qs ? '&' : '') + 'zona=' + zona)]))
+  const res = dd?.[0] ?? RES0; const d = dd?.[1] ?? LISTA0
   const hayFiltro = !!qs
   const pie = useMemo(() => d.totales ? [{ descripcion: `TOTAL · ${d.total.toLocaleString('es-CO')} combinaciones${d.total > d.filas.length ? ' (toda la lista, no solo las filas visibles)' : ''}`, ...d.totales }] : [], [d])
   const total = res.reduce((a, r) => a + r.n, 0) || 1

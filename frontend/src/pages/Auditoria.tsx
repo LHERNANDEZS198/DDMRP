@@ -10,7 +10,7 @@ import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import Aviso from '../Aviso'
 import { ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
-import { useDocumentTitle } from '../hooks'
+import { useConsulta, useDebouncedValue, useDocumentTitle } from '../hooks'
 
 const ZONAS = ['ROJA', 'AMARILLA', 'VERDE', 'EXCESO']
 const COLOR: Record<string, string> = { ROJA: '#c62828', AMARILLA: '#b78103', VERDE: '#2e7d32', EXCESO: '#1565c0' }
@@ -37,16 +37,17 @@ const cols: ColDef[] = [
 
 type Opc = { tiendas: { bodega_id: string; nombre: string; empresa?: string }[]; laboratorios: { codigo: string; nombre: string }[]; empresas: string[]; ejecucion: any }
 
+type VistaResp = { total: number; filas: any[]; tope_excel: number; ejecucion: any }
+const OPC0: Opc = { tiendas: [], laboratorios: [], empresas: [], ejecucion: null }
+
 export default function Auditoria() {
   useDocumentTitle('Auditoría')
-  const [opc, setOpc] = useState<Opc>({ tiendas: [], laboratorios: [], empresas: [], ejecucion: null })
+  const { datos: opcD, error: errOpc } = useConsulta<Opc>(['auditoria-filtros'], '/auditoria/filtros', { staleTime: 5 * 60_000 })
+  const opc: Opc = opcD ?? OPC0
   const { lista: empG } = useEmpresa()
   const [f0, setF] = useState({ empresas: [] as string[], bodegas: [] as string[], labs: [] as string[], q: '', zonas: [] as string[], solo: true, limite: 10000 })
   const f = useMemo(() => ({ ...f0, empresas: empG }), [f0, empG.join()])
-  const [d, setD] = useState<{ total: number; filas: any[]; tope_excel: number; ejecucion: any } | null>(null)
-  const [cargando, setCargando] = useState(true)
   const [msg, setMsg] = useState(''); const [bajando, setBajando] = useState(false)
-  useEffect(() => { api('/auditoria/filtros').then(setOpc).catch(e => setMsg('No se pudieron cargar las tiendas y laboratorios: ' + e.message)) }, [])
   const qs = useMemo(() => {
     const p = new URLSearchParams()
     if (f.empresas.length) p.set('empresa', f.empresas.join(','))
@@ -57,12 +58,11 @@ export default function Auditoria() {
     p.set('solo_sugerido', String(f.solo))
     return p
   }, [f])
-  useEffect(() => {
-    setCargando(true)
-    let vivo = true
-    const h = setTimeout(() => api('/auditoria/vista?' + qs.toString()).then(r => vivo && setD(r)).catch(e => vivo && setMsg('Error: ' + e.message)).finally(() => vivo && setCargando(false)), 300)
-    return () => { vivo = false; clearTimeout(h) }
-  }, [qs])
+  // la consulta espera 300 ms a que dejes de escribir; mientras tanto la tabla se ve atenuada
+  const qsTxt = qs.toString(); const qsEsperado = useDebouncedValue(qsTxt, 300)
+  const { datos: d0, cargando: pidiendo, error: errDatos } = useConsulta<VistaResp>(['auditoria-vista', qsEsperado], '/auditoria/vista?' + qsEsperado)
+  const d = d0 ?? null
+  const cargando = pidiendo || qsTxt !== qsEsperado
   const descargar = async () => {
     setBajando(true); setMsg('Armando el Excel con las fórmulas… puede tardar un minuto si son muchas filas')
     try {
@@ -109,6 +109,6 @@ export default function Auditoria() {
       <Box className="ag-theme-quartz" sx={{ flex: 1, minHeight: 300 }}>
         <Tabla cargando={cargando} textoCargando="Calculando la auditoría…" vacio="Ningún ítem cumple los filtros" rowData={d?.filas ?? []} columnDefs={ayudar(cols)} tooltipShowDelay={300} defaultColDef={{ resizable: true, sortable: true }} />
       </Box>
-      <Aviso msg={msg} onClose={() => setMsg('')} />
+      <Aviso msg={msg || (errOpc ? 'No se pudieron cargar las tiendas y laboratorios: ' + errOpc : '') || (errDatos ? 'Error: ' + errDatos : '')} onClose={() => setMsg('')} />
     </Box>)
 }

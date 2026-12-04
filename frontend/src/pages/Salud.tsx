@@ -7,7 +7,7 @@ import { api, bajar } from '../api'
 import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import { useEmpresa } from '../Empresa'
 import { ayudar } from '../ayuda'
-import { useDebouncedValue, useDocumentTitle } from '../hooks'
+import { useDebouncedValue, useDocumentTitle, useConsulta, useControlFiltros, useErrorDe } from '../hooks'
 
 const COLOR_ABC: Record<string, string> = { I: '#1565c0', A: '#2e7d32', B: '#f9a825', C: '#9e9e9e', N: '#00acc1', D: '#6d4c41', S: '#8e24aa' }
 const TIPS: Record<string, string> = {
@@ -34,11 +34,9 @@ export default function Salud() {
   const { lista: empresa } = useEmpresa(); const setEmpresa = (_: string[]) => {}; const [bodegas, setBodegas] = useState<string[]>([]); const [labs, setLabs] = useState<string[]>([])
   const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([]); const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)
   const [zonas, setZonas] = useState<string[]>([]); const [diag, setDiag] = useState<string[]>([])
-  const [opc, setOpc] = useState<any>({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
-  const [d, setD] = useState<any>(null)
-  const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [bajando, setBajando] = useState(false)
+  const { opc, error: errOpc } = useControlFiltros({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
+  const [bajando, setBajando] = useState(false)
 
-  useEffect(() => { api('/control/filtros').then(setOpc).catch(e => setErr(e.message)) }, [])
   const qs = () => {
     const p = new URLSearchParams({ criterio, meses: String(meses) })
     if (empresa.length) p.set('empresa', empresa.join(',')); if (bodegas.length) p.set('bodegas', bodegas.join(',')); if (labs.length) p.set('labs', labs.join(','))
@@ -47,11 +45,10 @@ export default function Salud() {
     return p.toString()
   }
   const clave = qs()
-  useEffect(() => {
-    let vivo = true; setCargando(true); setErr('')
-    api(`/salud?limit=5000&${clave}`).then(r => vivo && setD(r)).catch(e => vivo && setErr(e.message)).finally(() => vivo && setCargando(false))
-    return () => { vivo = false }
-  }, [clave])
+  const { datos, cargando, error: errDatos } = useConsulta<any>(['salud', clave], `/salud?limit=5000&${clave}`)
+  const d = datos ?? null
+  const [errAcc, setErr] = useErrorDe(clave)      // error de una acción (Excel): se descarta al cambiar los filtros
+  const err = errAcc || errDatos || errOpc
   const excel = async () => { setBajando(true); try { await bajar(`/salud/excel?${clave}`, 'salud_inventario.xlsx') } catch (e: any) { setErr(e.message) } finally { setBajando(false) } }
   const nl = (c: string) => opc.laboratorios.find((l: any) => l.codigo === c)?.nombre
   const nt = (id: string) => opc.tiendas.find((t: any) => t.bodega_id === id)?.nombre

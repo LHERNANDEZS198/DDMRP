@@ -9,7 +9,9 @@ import { api } from '../api'
 import { useYo } from '../Yo'
 import { useEmpresa } from '../Empresa'
 import { GuiaApertura } from '../guias'
-import { useDocumentTitle } from '../hooks'
+import { useConsulta, useDocumentTitle } from '../hooks'
+
+const LISTA0: any[] = []
 
 const COL_DEF = { resizable: true, sortable: true }
 const ent = (p: any) => p.value == null ? '' : Math.round(Number(p.value)).toLocaleString('es-CO')
@@ -42,9 +44,8 @@ export default function Apertura() {
   const [tab, setTab] = useState(0)
   const [guia, setGuia] = useState(false)
   const [msg, setMsg] = useState<{ t: 'success' | 'error' | 'info'; m: string } | null>(null)
-  const [op, setOp] = useState<Opciones | null>(null)
-  const cargarOp = () => api('/apertura/opciones').then(setOp).catch(e => setMsg({ t: 'error', m: e.message }))
-  useEffect(() => { cargarOp() }, [])
+  const { datos: opD, error: errOp, recargar: cargarOp } = useConsulta<Opciones>(['apertura-opciones'], '/apertura/opciones')
+  const op = opD ?? null
 
   // ---- formulario
   // empresa de la pantalla: sigue a la de la barra (`una`); si el usuario elige otra en el selector local, vale mientras la de la barra no cambie
@@ -62,9 +63,7 @@ export default function Apertura() {
   const [cotas, setCotas] = useState(true), [nxp, setNxp] = useState(true), [dia, setDia] = useState(true), [bit, setBit] = useState(true)
   const [modo, setModo] = useState<'reemplazar' | 'completar'>('reemplazar')
   const [lleno, setLleno] = useState(false)
-  useEffect(() => {
-    if (op && !lleno) { setFactor(String(op.config.factor_defecto)); setBaseMeses(String(op.config.base_meses)); setMeses(String(op.config.meses_defecto)); setLleno(true) }
-  }, [op, lleno])
+  if (op && !lleno) { setFactor(String(op.config.factor_defecto)); setBaseMeses(String(op.config.base_meses)); setMeses(String(op.config.meses_defecto)); setLleno(true) }      // se rellena una vez, al llegar la config (ajuste durante el render)
 
   const tiendas = useMemo(() => (op?.bitacora ?? []).filter(t => t.empresa === empresa), [op, empresa])
   const nuevas = useMemo(() => {
@@ -116,9 +115,9 @@ export default function Apertura() {
   }
 
   // ---- aperturas en curso
-  const [lista, setLista] = useState<any[]>([])
-  const cargarLista = () => api('/apertura').then(setLista).catch(e => setMsg({ t: 'error', m: e.message }))
-  useEffect(() => { cargarLista() }, [])
+  const { datos: listaD, error: errLista, recargar: cargarLista } = useConsulta<any[]>(['apertura-lista'], '/apertura')
+  const lista = listaD ?? LISTA0
+  const aviso = errOp || errLista ? { t: 'error' as const, m: errOp || errLista } : null
   const cambiar = async (a: any, cuerpo: { meses_espejo?: number; activa?: boolean }) => {
     try { const r = await api(`/apertura/${a.empresa}/${a.bodega_id}`, { method: 'PUT', body: JSON.stringify(cuerpo) }); setMsg({ t: 'success', m: r.aviso || 'Guardado' }); cargarLista() }
     catch (e: any) { setMsg({ t: 'error', m: e.message }); cargarLista() }
@@ -156,7 +155,7 @@ export default function Apertura() {
         <Typography variant="h6" sx={{ fontWeight: 700 }}>Apertura de tienda</Typography>
         <Button size="small" startIcon={<HelpOutline />} onClick={() => setGuia(true)}>¿Cómo funciona? · Paso a paso</Button>
       </Stack>
-      {msg && <Alert severity={msg.t} onClose={() => setMsg(null)}>{msg.m}</Alert>}
+      {(msg ?? aviso) && <Alert severity={(msg ?? aviso)!.t} onClose={() => setMsg(null)}>{(msg ?? aviso)!.m}</Alert>}
       <Tabs value={tab} onChange={(_, v) => setTab(v)}>
         <Tab label="Nueva apertura" /><Tab label={`Aperturas en curso (${lista.filter(a => a.activa).length})`} />
       </Tabs>

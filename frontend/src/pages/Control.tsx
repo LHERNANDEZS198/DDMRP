@@ -11,7 +11,7 @@ import { AYUDA, ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
 import Calculando from '../Calculando'
 import { BotonSolicitar } from '../Solicitudes'
-import { useDocumentTitle } from '../hooks'
+import { useDocumentTitle, useControlFiltros } from '../hooks'
 
 const COLOR: Record<string, string> = { ROJA: '#c62828', AMARILLA: '#f9a825', VERDE: '#2e7d32', EXCESO: '#1565c0', NO_APLICA: '#9e9e9e' }
 const HEAT: Record<string, string> = { R: '#E8B9B7', A: '#FFC000', V: '#92D050', E: '#4792DC', N: '#D9D9D9' }   // mismos colores del Excel de control
@@ -128,7 +128,7 @@ export default function Control() {
   const [qTxt, setQTxt] = useState(guardado ? guardado.q : itemUrl)
   const [nivel, setNivel] = useState<Nivel>(guardado ? guardado.nivel : tiendaUrl || itemUrl ? 'detalle' : 'empresa')
   useEffect(() => { guardarEstado('control', { f: f0, nivel, q: qTxt }) }, [f0, nivel, qTxt])
-  const [opc, setOpc] = useState<any>({ tiendas: [], laboratorios: [], dias: [], empresas: [], criterios: [], ejecucion: null })
+  const { opc, error: errOpc, cargando: opcCargando } = useControlFiltros({ tiendas: [], laboratorios: [], dias: [], empresas: [], criterios: [], ejecucion: null })
   // Cada dato se guarda con el modo (foto / cambios) con que se pidió: si cambias de pestaña no se usa lo de la otra
   const [kpiRaw, setKpi] = useState<{ m: boolean; v: any } | null>(null)
   const [gruposRaw, setGrupos] = useState<{ m: boolean; v: any[] } | null>(null)
@@ -140,10 +140,10 @@ export default function Control() {
   if (gruposVistos.nivel !== nivel || gruposVistos.gruposRaw !== gruposRaw) { setGruposVistos({ nivel, gruposRaw }); setSelGrp([]) }
   const det = detRaw && detRaw.m === cambiosModo ? detRaw.v : { filas: [], total: 0, truncado: false }
   const [cargando, setCargando] = useState(false)
-  const [kpiCargando, setKpiCargando] = useState(false); const [opcCargando, setOpcCargando] = useState(true)   // los indicadores y las opciones de filtro llegan aparte de la tabla
-  const [err, setErr] = useState('')
+  const [kpiCargando, setKpiCargando] = useState(false)   // los indicadores y las opciones de filtro llegan aparte de la tabla
+  const [errAcc, setErr] = useState('')
+  const err = errAcc || errOpc
 
-  useEffect(() => { api('/control/filtros').then(r => setOpc((o: any) => ({ ...o, ...r }))).catch(e => setErr(e.message)).finally(() => setOpcCargando(false)) }, [])
   useEffect(() => { const t = setTimeout(() => setF(x => x.q === qTxt ? x : { ...x, q: qTxt }), 400); return () => clearTimeout(t) }, [qTxt])
 
   const clave = qs(f).toString()

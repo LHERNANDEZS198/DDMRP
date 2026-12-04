@@ -6,6 +6,7 @@ import Close from '@mui/icons-material/Close'
 import { api, seguirTarea } from '../api'
 import { NOMBRE_EMPRESA, useEmpresa } from '../Empresa'
 import { useYo } from '../Yo'
+import { useConsulta, useDebouncedValue } from '../hooks'
 
 // ---------- formatos ----------
 export const ent = (v: any) => v == null ? '' : Math.round(Number(v)).toLocaleString('es-CO')
@@ -219,18 +220,16 @@ export function useFiltros(clave: string) {
 
 /** Selector de SKU exactos (uno o varios): escribe el código o parte de la descripción, elige de la lista y queda el SKU completo como un chip (como laboratorio o categoría).
  *  También acepta pegar varios códigos separados por coma, espacio o salto de línea. Filtra por igualdad: elegir 192970 no trae el 2192970. */
+const SUG0: { id: string; descripcion: string }[] = []
+
 function SkuPicker({ valor, onChange }: { valor: string[]; onChange: (v: string[]) => void }) {
   const { lista: empresa } = useEmpresa()
-  const [texto, setTexto] = useState(''); const [sug, setSug] = useState<{ id: string; descripcion: string }[]>([]); const [busca, setBusca] = useState(false)
+  const [texto, setTexto] = useState('')
   const nombres = useRef<Record<string, string>>({})
-  useEffect(() => {
-    const t = texto.trim()
-    if (t.length < 2) { setSug([]); return }
-    let vivo = true; setBusca(true)
-    const h = setTimeout(() => api(`/compras/reportes/skus?buscar=${encodeURIComponent(t)}${empresa.length ? '&empresa=' + empresa.join(',') : ''}`)
-      .then((r: any[]) => { if (!vivo) return; r.forEach(x => { nombres.current[x.id] = x.descripcion }); setSug(r) }).catch(() => vivo && setSug([])).finally(() => vivo && setBusca(false)), 300)
-    return () => { vivo = false; clearTimeout(h) }
-  }, [texto, empresa.join(',')])
+  const t = useDebouncedValue(texto.trim(), 300), emp = empresa.join(',')
+  const { datos: r, cargando } = useConsulta<{ id: string; descripcion: string }[]>(['skus', t, emp], t.length >= 2 ? () => api(`/compras/reportes/skus?buscar=${encodeURIComponent(t)}${emp ? '&empresa=' + emp : ''}`).then((x: any[]) => { x.forEach(y => { nombres.current[y.id] = y.descripcion }); return x }) : null)
+  const sug = texto.trim().length >= 2 ? (r ?? SUG0) : SUG0
+  const busca = texto.trim().length >= 2 && (cargando || texto.trim() !== t)
   const agregar = (ids: string[]) => { const nuevos = ids.map(x => x.trim()).filter(Boolean); if (nuevos.length) onChange(Array.from(new Set([...valor, ...nuevos]))) }
   return (
     <Autocomplete multiple freeSolo size="small" limitTags={2} sx={{ width: 260 }} options={sug.map(s => s.id)} value={valor} inputValue={texto} loading={busca} disableCloseOnSelect filterOptions={x => x}

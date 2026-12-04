@@ -7,23 +7,18 @@ import { useNavigate, useParams } from 'react-router-dom'
 import Tabla from '../Tabla'
 import { api } from '../api'
 import { useEmpresa } from '../Empresa'
-import { useDocumentTitle } from '../hooks'
+import { useDocumentTitle, useConsulta } from '../hooks'
 
 /** Detalle completo (sin tope) de una tarjeta del Control compras: la tabla se filtra, se ordena y se copia a Excel con Ctrl+A / Ctrl+C. */
 export default function TableroDetalle() {
   useDocumentTitle('Detalle del tablero')
   const { tipo } = useParams()
   const nav = useNavigate()
-  const [d, setD] = useState<any>(null)
-  const [err, setErr] = useState('')
-  const [cargando, setCargando] = useState(false)
   const { lista: empresa } = useEmpresa()
   const [vista, setVista] = useState<'item' | 'encabezado'>('item')      // OC abiertas: una fila por línea (item) o una por OC (encabezado, sin items)
-  const cargar = () => {
-    setCargando(true); setErr('')
-    api(`/compras/tablero/detalle/${tipo}?vista=${tipo === 'oc_abiertas' ? vista : 'item'}${empresa.length ? '&empresa=' + empresa.join(',') : ''}`).then(setD).catch(e => { setD(null); setErr(String(e?.message || e)) }).finally(() => setCargando(false))
-  }
-  useEffect(cargar, [tipo, empresa.join(','), vista])
+  const { datos, cargando, error: err, recargar: cargar } = useConsulta<any>(['tablero-detalle', tipo, empresa.join(','), vista],
+    `/compras/tablero/detalle/${tipo}?vista=${tipo === 'oc_abiertas' ? vista : 'item'}${empresa.length ? '&empresa=' + empresa.join(',') : ''}`)
+  const d = err ? null : (datos ?? null)
   const cols: ColDef[] = useMemo(() => (d?.columnas || []).map((c: any): ColDef => c.tipo === 'num'
     ? { field: c.field, headerName: c.headerName, type: 'numericColumn', filter: 'agNumberColumnFilter', width: 140, valueFormatter: (p: any) => p.value == null ? '' : Number(p.value).toLocaleString('es-CO', { maximumFractionDigits: 1 }) }
     : { field: c.field, headerName: c.headerName, filter: true, width: c.field === 'descripcion' || c.field === 'proveedor_nombre' || c.field === 'mensaje' ? 280 : 130 }), [d])

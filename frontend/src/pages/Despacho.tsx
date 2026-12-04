@@ -19,7 +19,7 @@ import { GuiaDespacho } from '../guias'
 import HelpOutline from '@mui/icons-material/HelpOutline'
 import { useEmpresa } from '../Empresa'
 import DespachosSiesa from './DespachosSiesa'
-import { useDocumentTitle } from '../hooks'
+import { useDocumentTitle, useConsulta, useControlFiltros } from '../hooks'
 
 const cop = (v: number) => '$' + Math.round(v).toLocaleString('es-CO')
 const unidades = (r: any) => Number(r.cantidad_aprobada ?? r.cantidad_sugerida) || 0
@@ -59,6 +59,8 @@ const cols: ColDef[] = [
   { field: 'rit_dias', headerName: 'RIT abierto (d)', type: 'numericColumn', width: 100, filter: true, headerTooltip: 'Días del RIT (requisición de abastecimiento) más viejo que sigue abierto para este item en esta tienda (umbral: rit_alerta_dias). Hay que despacharlo o anularlo en Siesa', tooltipField: 'rit_detalle', cellStyle: p => p.value != null ? { color: '#b71c1c', fontWeight: 700 } : undefined },
 ]
 
+const DIAS0: { dia: number; bodegas: string[] }[] = []; const BOD0: string[] = []; const EMPDE0: Record<string, string> = {}      // vacíos estables mientras llegan los datos
+
 export default function Despacho() {
   useDocumentTitle('Matriz de despacho')
   const { puede } = useYo(); const pAprobar = puede('aprobar_despacho'); const pPlano = puede('descargar_planos'); const pAudit = puede('ver_auditoria')
@@ -69,9 +71,7 @@ export default function Despacho() {
   const [notas, setNotas] = useState('')
   const [consec, setConsec] = useState(1)
   const [marcar, setMarcar] = useState(false)
-  const [cedi, setCedi] = useState<any>(null)
   const [guia, setGuia] = useState(false)
-  const [siesa, setSiesa] = useState<any>(null)        // estado del envío directo a Siesa por el BPM (regla despacho_destino)
   const [modalSiesa, setModalSiesa] = useState(false)
   // empresa obligatoria (05 Funat / 21 Stores): cada una tiene su CEDI, su matriz y su plano
   const { una: empresa } = useEmpresa()
@@ -83,13 +83,12 @@ export default function Despacho() {
   const [porTienda, setPorTienda] = useState(false)
   const [bajandoAud, setBajandoAud] = useState(false)
   const [ediciones, setEdiciones] = useState(0)   // al cambiar "A enviar" a mano se recalculan los totales
-  useEffect(() => { api('/despacho/cedi?empresa=' + empresa).then(setCedi).catch(() => {}) }, [empresa])
-  useEffect(() => { if (empresa) api('/despacho/siesa/estado?empresa=' + empresa).then(setSiesa).catch(() => setSiesa(null)) }, [empresa])
+  const { datos: cediD } = useConsulta<any>(['despacho-cedi', empresa], '/despacho/cedi?empresa=' + empresa)
+  const cedi = cediD ?? null
+  const { datos: siesaD } = useConsulta<any>(['despacho-siesa-estado', empresa], empresa ? '/despacho/siesa/estado?empresa=' + empresa : null)      // estado del envío directo a Siesa por el BPM (regla despacho_destino)
+  const siesa = siesaD ?? null
   const [ver, setVer] = useState<'pendiente' | 'aprobada' | 'enviada'>('pendiente')
   // Corrida del dia: DIA de abastecimiento + tiendas elegidas (se pueden poner o quitar antes de generar)
-  const [dias, setDias] = useState<{ dia: number; bodegas: string[] }[]>([])
-  const [todasBod, setTodas] = useState<string[]>([])
-  const [empDe, setEmpDe] = useState<Record<string, string>>({})
   // DIA elegido, si se filtra por tiendas y cuáles: es de la empresa en pantalla; al cambiar de empresa vuelve a «sin DIA / todas» sin necesidad de un efecto
   const VACIA = { dia: '', filtrar: false, tiendas: [] as string[] }      // dia '' = sin DIA · filtrar false = todas las tiendas
   type Corrida = typeof VACIA & { emp: string }
@@ -101,7 +100,8 @@ export default function Despacho() {
   const setFiltrar = (v: boolean) => cambiarCorrida(() => ({ filtrar: v }))
   const setTiendas = (v: string[] | ((t: string[]) => string[])) => cambiarCorrida(c => ({ tiendas: typeof v === 'function' ? v(c.tiendas) : v }))
   const [nueva, setNueva] = useState('')
-  useEffect(() => { api('/despacho/dias?empresa=' + empresa).then(x => { setDias(x.dias); setTodas(x.bodegas); setEmpDe(x.empresa_de ?? {}) }) }, [empresa])
+  const { datos: diasD } = useConsulta<{ dias: { dia: number; bodegas: string[] }[]; bodegas: string[]; empresa_de?: Record<string, string> }>(['despacho-dias', empresa], '/despacho/dias?empresa=' + empresa)
+  const dias = diasD?.dias ?? DIAS0; const todasBod = diasD?.bodegas ?? BOD0; const empDe = diasD?.empresa_de ?? EMPDE0
   const diasEmp = useMemo(() => dias.map(d => ({ ...d, bodegas: d.bodegas.filter(b => empDe[b] === empresa) })).filter(d => d.bodegas.length), [dias, empDe, empresa])
   const todas = useMemo(() => todasBod.filter(b => empDe[b] === empresa), [todasBod, empDe, empresa])
   const elegirDia = (v: string) => {
@@ -121,8 +121,8 @@ export default function Despacho() {
       .finally(() => { if (n === peticion.current) setCargando(false) })
   }
   useEffect(() => { setRows([]); setCargando(true); cargar() }, [filtrar, tiendas.join(','), ver, empresa, fSin])
-  const [nombres, setNombres] = useState<Record<string, string>>({})   // código de tienda -> nombre (Éxito Envigado…)
-  useEffect(() => { api('/control/filtros').then(r => setNombres(Object.fromEntries((r.tiendas ?? []).map((t: any) => [t.bodega_id, t.nombre ?? ''])))).catch(() => {}) }, [])
+  const { opc: opcFiltros } = useControlFiltros({})
+  const nombres = useMemo<Record<string, string>>(() => Object.fromEntries((opcFiltros.tiendas ?? []).map((t: any) => [t.bodega_id, t.nombre ?? ''])), [opcFiltros])   // código de tienda -> nombre (Éxito Envigado…)
   const tiendasEnFilas = useMemo(() => [...new Set(rows.map(r => r.bodega_id).filter(Boolean))].sort() as string[], [rows])
   // si cambió la corrida o la empresa y la tienda elegida ya no está en las filas, se quita el filtro (no mientras recarga: al recargar las filas quedan vacías un momento y se perdía)
   if (!cargando && rows.length && fTienda && !tiendasEnFilas.includes(fTienda)) setFTienda(null)

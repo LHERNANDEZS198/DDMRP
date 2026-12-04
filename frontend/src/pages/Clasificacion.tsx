@@ -16,7 +16,7 @@ import { confirmar } from '../alertas'
 import { GuiaClasificacion } from '../guias'
 import { useEmpresa } from '../Empresa'
 import { BotonSolicitar } from '../Solicitudes'
-import { useDocumentTitle } from '../hooks'
+import { useDocumentTitle, useConsulta, useControlFiltros, useErrorDe } from '../hooks'
 
 const COLOR_ABC: Record<string, string> = { I: '#1565c0', A: '#2e7d32', B: '#f9a825', C: '#9e9e9e', N: '#00acc1', D: '#6d4c41', S: '#8e24aa' }   // I azul; N cian para no confundirse
 const NOMBRE_ABC: Record<string, string> = {
@@ -46,21 +46,21 @@ export default function Clasificacion() {
   const [indInv, setIndInv] = useState(!!g0?.indInv)   // indicadores de inventario (estado hoy, sobran/faltan, GMROI, rotación, días…): apagado por defecto para no saturar
   const [q, setQ] = useState(g0?.q ?? ''); const [qd, setQd] = useState(g0?.q ?? '')
   const [abc, setAbc] = useState<string[]>(g0?.abc ?? []); const [xyz, setXyz] = useState<string[]>(g0?.xyz ?? [])
-  const [opc, setOpc] = useState<any>({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
-  const [d, setD] = useState<any>(null)
-  const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [bajando, setBajando] = useState(false)
+  const { opc, error: errOpc } = useControlFiltros({ tiendas: [], laboratorios: [], empresas: [], criterios: [] })
+  const [bajando, setBajando] = useState(false)
   const [guia, setGuia] = useState(false)
   const [selClas, setSelClas] = useState<any[]>([])   // filas marcadas: base de «Solicitar cambio»
   const [verFiltros, setVerFiltros] = useState(() => { try { return localStorage.getItem('clas_filtros') !== '0' } catch { return true } })
   const cambiarFiltros = (v: boolean) => { setVerFiltros(v); try { localStorage.setItem('clas_filtros', v ? '1' : '0') } catch { /* sin almacenamiento */ } }
   const nActivos = [soloCon && (agrupar || fc.some(f => f.plan)) ? 1 : 0, empresa.length, bodegas.length, labs.length, q.trim() ? 1 : 0, agrupar ? 1 : 0].filter(Boolean).length + fc.filter(f => f.plan && f.vals.length).length
 
-  useEffect(() => { api('/control/filtros').then(setOpc).catch(e => setErr(e.message)) }, [])
   useEffect(() => { const t = setTimeout(() => setQ(qd), 400); return () => clearTimeout(t) }, [qd])
   // ---- vistas guardadas: la configuración completa del informe, con nombre, por usuario ----
   type Vista = { nombre: string; config: any; compartida: boolean; mia: boolean; dueno: string | null }
   const [vistas, setVistas] = useState<Vista[]>([])
-  const [sel, setSel] = useState('')                       // clave de la vista abierta ('' = ninguna)
+  // clave de la vista abierta ('' = ninguna); también se recuerda con «Ver solo CEDI» (va aparte de los filtros: no es parte de la configuración de la vista)
+  const [sel, setSelRaw] = useState<string>(() => leerEstado<string>('clasificacion_vista') ?? '')
+  const setSel = (k: string) => { setSelRaw(k); guardarEstado('clasificacion_vista', k) }
   const [dlg, setDlg] = useState<{ nombre: string; compartida: boolean } | null>(null)
   const [aviso, setAviso] = useState('')
   const claveV = (v: Vista) => `${v.mia ? 'm' : 'o'}|${v.dueno ?? ''}|${v.nombre}`
@@ -103,12 +103,11 @@ export default function Clasificacion() {
   const claveBase = base().toString()
   const salida = () => { const p = new URLSearchParams(); if (abc.length) p.set('abc', abc.join(',')); if (xyz.length) p.set('xyz', xyz.join(',')); return p.toString() }
   const valido = metodo === 'percentil' ? (pB > 0 && pB < pA && pA < pI && pI < 100) : (corteA > 0 && corteA < corteB && corteB <= 100)
-  useEffect(() => {
-    if (!valido) return
-    let vivo = true; setCargando(true); setErr('')
-    api(`/clasificacion?limit=5000&${claveBase}&${salida()}`).then(r => vivo && setD(r)).catch(e => vivo && setErr(e.message)).finally(() => vivo && setCargando(false))
-    return () => { vivo = false }
-  }, [claveBase, abc.join(), xyz.join()])
+  const claveQ = `${claveBase}&${salida()}`
+  const { datos, cargando, error: errDatos } = useConsulta<any>(['clasificacion', claveQ], valido ? `/clasificacion?limit=5000&${claveQ}` : null)
+  const d = datos ?? null
+  const [errAcc, setErr] = useErrorDe(claveQ)      // error de una acción (Excel, vistas): se descarta al cambiar los filtros
+  const err = errAcc || errDatos || errOpc
   const excel = async () => { setBajando(true); try { await bajar(`/clasificacion/excel?${claveBase}&${salida()}`, 'clasificacion.xlsx') } catch (e: any) { setErr(e.message) } finally { setBajando(false) } }
 
   const celda = (a: string, x: string) => d?.matriz.celdas.find((c: any) => c.abc === a && c.xyz === x)

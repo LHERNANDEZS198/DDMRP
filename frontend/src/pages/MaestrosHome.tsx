@@ -27,7 +27,7 @@ import TableChart from '@mui/icons-material/TableChart'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useYo } from '../Yo'
-import { useDocumentTitle } from '../hooks'
+import { useDocumentTitle, useConsulta } from '../hooks'
 
 type Def = { clave: string; label: string; ayuda: string; grupo?: string }
 type Tarjeta = { clave: string; titulo: string; desc: string; icono: ReactElement; seccion: string; ruta: string; color: string }
@@ -58,9 +58,9 @@ function aTarjeta(d: Def): Tarjeta {
 export default function MaestrosHome() {
   useDocumentTitle('Maestros compras')
   const nav = useNavigate(); const { puede } = useYo()
-  const [defs, setDefs] = useState<Def[] | null>(null); const [err, setErr] = useState('')
+  const { datos: todos, error: err } = useConsulta<Def[]>(['maestros'], '/maestros', { staleTime: 5 * 60_000 })
+  const defs = useMemo(() => todos ? todos.filter(d => (d.grupo ?? 'ddmrp') === 'ddmrp') : null, [todos])
   const [q, setQ] = useState('')
-  useEffect(() => { api('/maestros').then((x: Def[]) => setDefs(x.filter(d => (d.grupo ?? 'ddmrp') === 'ddmrp'))).catch(e => setErr(e.message)) }, [])
 
   const tarjetas = useMemo<Tarjeta[]>(() => {
     const lista = (defs ?? []).map(aTarjeta)

@@ -5,7 +5,7 @@ import Tabla from '../Tabla'
 import { api, bajar } from '../api'
 import { useEmpresa } from '../Empresa'
 import AvisoInfo from '../AvisoInfo'
-import { useDebouncedValue, useDocumentTitle } from '../hooks'
+import { useDebouncedValue, useDocumentTitle, useConsulta, useErrorDe } from '../hooks'
 
 const hoy = () => new Date().toISOString().slice(0, 10)
 const hace = (d: number) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10)
@@ -28,17 +28,20 @@ const COLS: ColDef[] = [
   { field: 'sugerido', headerName: 'Sugerido (u.)', type: 'numericColumn', width: 120, valueFormatter: num },
 ]
 
+type LanzResp = { filas: any[]; total: number; truncado: boolean; historia_desde: string | null }
+const OPC0 = { laboratorios: [], criterios: [], base: [] } as any
+const D0: LanzResp = { filas: [], total: 0, truncado: false, historia_desde: null }
+
 export default function Lanzamientos() {
   useDocumentTitle('Lanzamientos')
   const [desde, setDesde] = useState(hace(30)); const [hasta, setHasta] = useState(hoy())
   const [tipo, setTipo] = useState(''); const [minDias, setMinDias] = useState(0); const { una: empresa } = useEmpresa()
   const [labs, setLabs] = useState<string[]>([]); const [plan, setPlan] = useState(''); const [crit, setCrit] = useState<string[]>([])
   const [qd, setQd] = useState(''); const q = useDebouncedValue(qd)
-  const [opc, setOpc] = useState<any>({ laboratorios: [], criterios: [], base: [] })
-  const [d, setD] = useState<{ filas: any[]; total: number; truncado: boolean; historia_desde: string | null }>({ filas: [], total: 0, truncado: false, historia_desde: null })
-  const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [bajando, setBajando] = useState(false)
+  const [bajando, setBajando] = useState(false)
 
-  useEffect(() => { api('/lanzamientos/filtros').then(setOpc).catch(e => setErr(e.message)) }, [])
+  const { datos: opcD, error: errOpc } = useConsulta<any>(['lanzamientos-filtros'], '/lanzamientos/filtros', { staleTime: 5 * 60_000 })
+  const opc = opcD ?? OPC0
   const qs = () => {
     const p = new URLSearchParams({ desde, hasta })
     if (tipo) p.set('tipo', tipo); if (minDias > 0) p.set('min_dias', String(minDias)); if (empresa) p.set('empresa', empresa)
@@ -47,11 +50,10 @@ export default function Lanzamientos() {
     return p.toString()
   }
   const clave = qs()
-  useEffect(() => {
-    let vivo = true; setCargando(true); setErr('')
-    api('/lanzamientos?limit=5000&' + clave).then(r => vivo && setD(r)).catch(e => vivo && setErr(e.message)).finally(() => vivo && setCargando(false))
-    return () => { vivo = false }
-  }, [clave])
+  const { datos: dDatos, cargando, error: errDatos } = useConsulta<LanzResp>(['lanzamientos', clave], '/lanzamientos?limit=5000&' + clave)
+  const d = dDatos ?? D0
+  const [errAcc, setErr] = useErrorDe(clave)      // error de una acción (Excel): se descarta al cambiar los filtros
+  const err = errAcc || errDatos || errOpc
   const excel = async () => { setBajando(true); try { await bajar('/lanzamientos/excel?' + clave, 'lanzamientos.xlsx') } catch (e: any) { setErr(e.message) } finally { setBajando(false) } }
   const nl = (c: string) => opc.laboratorios.find((x: any) => x.codigo === c)?.nombre
   const valores = opc.criterios.find((p: any) => p.plan_id === plan)?.valores ?? []

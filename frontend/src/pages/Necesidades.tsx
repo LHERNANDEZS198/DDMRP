@@ -13,7 +13,7 @@ import { api, bajar, conProgreso } from '../api'
 import { useYo } from '../Yo'
 import { useEmpresa } from '../Empresa'
 import { GuiaNecesidades } from '../guias'
-import { useDebouncedValue, useDocumentTitle, useEvento } from '../hooks'
+import { useDebouncedValue, useDocumentTitle, useEvento, useConsulta, useControlFiltros } from '../hooks'
 
 // Fecha y hora de Colombia (UTC-5, sin horario de verano) a partir de un timestamp de la base (UTC; si viene sin zona se toma como UTC)
 const fechaBog = (v: any) => {
@@ -87,6 +87,8 @@ function Kpi({ t, v, sub, color, ayuda }: { t: string; v: string; sub?: string; 
     </Tooltip>)
 }
 
+const PROV0: any[] = []
+
 function NecesidadesPantalla() {
   useDocumentTitle('Necesidades de compra')
   const { lista: empresa, setEmpresa, opciones: empresasOk } = useEmpresa()
@@ -104,7 +106,8 @@ function NecesidadesPantalla() {
   // el enlace del BPM trae la empresa de la OC (?empresa=21): se pone en el selector de la barra al abrir, para no depender de la que hubiera elegida antes
   useEffect(() => { if (empUrl && empresasOk.includes(empUrl)) setEmpresa(empUrl) }, [empUrl])
   const [labs, setLabs] = useState<string[]>([]); const [qd, setQd] = useState(qUrl); const q = useDebouncedValue(qd)
-  const [opcLabs, setOpcLabs] = useState<{ codigo: string; nombre?: string }[]>([])
+  const { opc: opcFiltros } = useControlFiltros({})
+  const opcLabs = useMemo<{ codigo: string; nombre?: string }[]>(() => (opcFiltros.laboratorios ?? opcFiltros.labs ?? []).filter((l: any) => l.codigo), [opcFiltros])
   const [bajando, setBajando] = useState(false); const [recalculando, setRecalculando] = useState(false)
   const [sel, setSel] = useState<Set<string>>(new Set())      // ítems elegidos para la OC (por proveedor o uno a uno)
   const [recarga, setRecarga] = useState(0); const silenciosa = useRef(false)
@@ -168,12 +171,10 @@ function NecesidadesPantalla() {
   // cambio de proveedor antes de enviar (por OC, clave de ORIGEN empresa|proveedor|sucursal): el proveedor del maestro (misma empresa) al que se le monta esa OC
   const [cambioProv, setCambioProv] = useState<Record<string, any>>({})
   const [provEd, setProvEd] = useState<null | { k: string; empresa: string; origen: string }>(null)
-  const [provOpc, setProvOpc] = useState<any[]>([]); const [provQ, setProvQ] = useState(''); const [provSel, setProvSel] = useState<any>(null); const [provCorreo, setProvCorreo] = useState({ para: '', cc: '' })
-  useEffect(() => {
-    if (!provEd) return
-    const t = setTimeout(() => { api(`/compras/oc/proveedores?empresa=${encodeURIComponent(provEd.empresa)}&q=${encodeURIComponent(provQ)}`).then(r => setProvOpc(r.datos)).catch(() => setProvOpc([])) }, 250)
-    return () => clearTimeout(t)
-  }, [provEd, provQ])
+  const [provQ, setProvQ] = useState(''); const [provSel, setProvSel] = useState<any>(null); const [provCorreo, setProvCorreo] = useState({ para: '', cc: '' })
+  const provQEsperado = useDebouncedValue(provQ, 250)      // proveedores del maestro que coinciden con lo que escribes (misma empresa de la OC)
+  const { datos: provD } = useConsulta<{ datos: any[] }>(['oc-proveedores', provEd?.empresa, provQEsperado], provEd ? `/compras/oc/proveedores?empresa=${encodeURIComponent(provEd.empresa)}&q=${encodeURIComponent(provQEsperado)}` : null)
+  const provOpc = provD?.datos ?? PROV0
   const elegirProvDestino = (p: any) => { setProvSel(p); setProvCorreo({ para: p?.email_para ?? '', cc: p?.email_cc ?? '' }) }
   const guardarCambioProv = async () => {
     if (!provEd) return
@@ -190,7 +191,6 @@ function NecesidadesPantalla() {
   const [histAbierta, setHistAbierta] = useState(false); const [hist, setHist] = useState<any[]>([]); const [histCarga, setHistCarga] = useState(false)
   const [histF, setHistF] = useState({ desde: haceDias(30), hasta: '', estado: '', proveedor: '', q: '', creado_por: '' })      // por defecto: últimos 30 días
   const apiDet = useRef<GridApi | null>(null); const apiProv = useRef<GridApi | null>(null)
-  useEffect(() => { api('/control/filtros').then(x => setOpcLabs((x.laboratorios ?? x.labs ?? []).filter((l: any) => l.codigo))).catch(() => {}) }, [])
   const qs = useMemo(() => {
     const p = new URLSearchParams()
     if (empresa.length) p.set('empresa', empresa.join(','))
@@ -518,7 +518,7 @@ function NecesidadesPantalla() {
                       {r.proveedor_nombre}
                       {r.cambiado && <Tooltip title={`Calculado por DDMRP para: ${[...r.antes].join(', ')}`}><Chip size="small" color="warning" label="Cambiado" sx={{ ml: 0.5 }} /></Tooltip>}
                       <Tooltip title="Cambiar el proveedor de esta OC (razón social, NIT y correos) antes de enviarla"><span><Button size="small" startIcon={<SwapHoriz />} sx={{ ml: 0.5 }} disabled={ocEnviando}
-                        onClick={() => { const o = r.origenes[0]; setProvEd({ k: o, empresa: r.empresa, origen: [...(r.cambiado ? r.antes : [r.proveedor_nombre])].join(', ') }); setProvQ(''); setProvOpc([]); const cur = cambioProv[o]; elegirProvDestino(cur ?? null); if (cur) setProvCorreo({ para: cur.email_para ?? '', cc: cur.email_cc ?? '' }) }}>Cambiar</Button></span></Tooltip>
+                        onClick={() => { const o = r.origenes[0]; setProvEd({ k: o, empresa: r.empresa, origen: [...(r.cambiado ? r.antes : [r.proveedor_nombre])].join(', ') }); setProvQ(''); const cur = cambioProv[o]; elegirProvDestino(cur ?? null); if (cur) setProvCorreo({ para: cur.email_para ?? '', cc: cur.email_cc ?? '' }) }}>Cambiar</Button></span></Tooltip>
                     </TableCell>
                     <TableCell sx={{ minWidth: 230 }}>
                       <TextField size="small" variant="standard" fullWidth multiline maxRows={3} disabled={ocEnviando || !gestiona} placeholder="correo1@x.com; correo2@x.com"

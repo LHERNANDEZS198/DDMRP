@@ -9,7 +9,9 @@ import { api, verComo } from '../api'
 import Aviso from '../Aviso'
 import { useYo } from '../Yo'
 import { confirmar } from '../alertas'
-import { useDocumentTitle } from '../hooks'
+import { useConsulta, useDebouncedValue, useDocumentTitle } from '../hooks'
+
+const LISTA0: any[] = []; const OP0 = { tiendas: [] as Op[], laboratorios: [] as Op[] }      // vacíos estables mientras llegan los datos
 
 type Perm = { clave: string; label: string; grupo: string }
 type Perfil = { perfil_id: string; nombre: string; descripcion: string; nivel: string; permisos: string[]; sistema: boolean; usuarios: number }
@@ -27,24 +29,19 @@ const alcance = (u: Usr) => `${(u.empresas ?? []).length ? (u.empresas ?? []).ma
 /* ---------------- Usuarios ---------------- */
 function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string) => void }) {
   const { yo } = useYo()
-  const [lista, setLista] = useState<Usr[]>([])
   const [q, setQ] = useState('')
   const [ed, setEd] = useState<Partial<Usr> & { nuevo?: boolean } | null>(null)
-  const [op, setOp] = useState<{ tiendas: Op[]; laboratorios: Op[] }>({ tiendas: [], laboratorios: [] })
   const [vc, setVc] = useState<{ perfil_id: string; bodegas: string[]; categorias: string[]; empresas: string[] } | null>(null)
-  const [reloj, setReloj] = useState<Op[]>([])
-  const [relojOk, setRelojOk] = useState(true)
-  const cargar = () => api('/usuarios').then(setLista).catch(e => setMsg('Error: ' + e.message))
-  useEffect(() => { cargar(); api('/usuarios/opciones').then(setOp).catch(() => {}) }, [])
+  const { datos: listaD, error: errLista, recargar: cargar } = useConsulta<Usr[]>(['usuarios'], '/usuarios')
+  const lista = listaD ?? LISTA0
+  const { datos: opD } = useConsulta<{ tiendas: Op[]; laboratorios: Op[] }>(['usuarios-opciones'], '/usuarios/opciones')
+  const op = opD ?? OP0
 
   // búsqueda en reloj al escribir el código/nombre de un usuario nuevo
-  useEffect(() => {
-    if (!ed?.nuevo) return
-    const t = ed.usuario_id ?? ''
-    if (t.length < 2) { setReloj([]); return }
-    const h = setTimeout(() => api('/usuarios/reloj?q=' + encodeURIComponent(t)).then(r => { setReloj(r.usuarios); setRelojOk(r.disponible) }).catch(() => {}), 350)
-    return () => clearTimeout(h)
-  }, [ed?.usuario_id, ed?.nuevo])
+  const textoReloj = useDebouncedValue(ed?.usuario_id ?? '', 350)
+  const { datos: relojD } = useConsulta<{ usuarios: Op[]; disponible: boolean }>(['usuarios-reloj', textoReloj], ed?.nuevo && textoReloj.length >= 2 ? '/usuarios/reloj?q=' + encodeURIComponent(textoReloj) : null)
+  const reloj = ed?.nuevo && (ed.usuario_id ?? '').length >= 2 ? (relojD?.usuarios ?? LISTA0 as Op[]) : (LISTA0 as Op[])
+  const relojOk = relojD ? relojD.disponible : true
 
   const filas = useMemo(() => {
     const s = q.trim().toLowerCase()
@@ -283,16 +280,16 @@ const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 export default function UsuariosPage() {
   useDocumentTitle('Usuarios y permisos')
   const [tab, setTab] = useState(0)
-  const [perfiles, setPerfiles] = useState<Perfil[]>([])
-  const [permisos, setPermisos] = useState<Perm[]>([])
   const [msg, setMsg] = useState('')
-  const cargar = () => api('/usuarios/perfiles').then(setPerfiles).catch(e => setMsg('Error: ' + e.message))
-  useEffect(() => { cargar(); api('/usuarios/catalogo').then(x => setPermisos(x.permisos)) }, [])
+  const { datos: perfD, error: errPerf, recargar: cargar } = useConsulta<Perfil[]>(['usuarios-perfiles'], '/usuarios/perfiles')
+  const perfiles = perfD ?? LISTA0
+  const { datos: catD } = useConsulta<{ permisos: Perm[] }>(['usuarios-catalogo'], '/usuarios/catalogo')
+  const permisos = catD?.permisos ?? LISTA0
   return (
     <Box sx={{ maxWidth: tab === 1 ? 'none' : 1100, mx: 'auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 }}>   {/* la matriz de perfiles usa todo el ancho; Usuarios queda más angosta */}
       <Typography variant="h6" sx={{ fontWeight: 700 }}>Usuarios y perfiles</Typography>
       <Tabs value={tab} onChange={(_, v) => { setTab(v); cargar() }}><Tab label="Usuarios" /><Tab label="Perfiles y permisos" /></Tabs>
       {tab === 0 ? <Usuarios perfiles={perfiles} setMsg={setMsg} /> : <Perfiles perfiles={perfiles} permisos={permisos} recargar={cargar} setMsg={setMsg} />}
-      <Aviso msg={msg} onClose={() => setMsg('')} />
+      <Aviso msg={msg || (errPerf ? 'Error: ' + errPerf : '')} onClose={() => setMsg('')} />
     </Box>)
 }

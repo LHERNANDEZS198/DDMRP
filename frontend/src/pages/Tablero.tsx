@@ -1,9 +1,9 @@
-import { ReactNode, useEffect, useState } from 'react'
+import { ReactNode, useRef } from 'react'
 import { Alert, Box, Button, Chip, CircularProgress, Paper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
 import Refresh from '@mui/icons-material/Refresh'
 import { api } from '../api'
 import { useEmpresa } from '../Empresa'
-import { useDocumentTitle } from '../hooks'
+import { useDocumentTitle, useConsulta } from '../hooks'
 
 // el tablero tarda en cargar: los detalles se abren en otra pestaña para no perder el tablero ni recargarlo al volver
 const abrir = (ruta: string) => window.open(ruta, '_blank', 'noopener')
@@ -52,19 +52,19 @@ function Lista({ cols, filas, vacio, onFila }: { cols: { t: string; f: (r: any) 
 
 export default function Tablero() {
   useDocumentTitle('Control compras')
-  const [d, setD] = useState<any>(null)
-  const [err, setErr] = useState('')
-  const [cargando, setCargando] = useState(false)
   const { lista: empresa } = useEmpresa()      // selector de empresa de la barra
-  const cargar = (fresco = false) => {
-    setCargando(true); setErr('')
-    api(`/compras/tablero?${new URLSearchParams({ ...(fresco ? { fresco: '1' } : {}), ...(empresa.length ? { empresa: empresa.join(',') } : {}) })}`).then(setD).catch(e => setErr(String(e?.message || e))).finally(() => setCargando(false))
-  }
-  useEffect(() => cargar(), [empresa.join(',')])
+  const empKey = empresa.join(',')
+  const fresco = useRef(false)      // «Actualizar» pide al servidor que no use su caché: solo esa vez
+  const { datos, cargando, error: err, recargar } = useConsulta<any>(['tablero', empKey], () => {
+    const f = fresco.current; fresco.current = false
+    return api(`/compras/tablero?${new URLSearchParams({ ...(f ? { fresco: '1' } : {}), ...(empresa.length ? { empresa: empKey } : {}) })}`)
+  })
+  const d = datos ?? null
+  const actualizar = () => { fresco.current = true; recargar() }
 
   if (!d) return (
     <Box sx={{ display: 'grid', placeItems: 'center', height: '60vh' }}>
-      {err ? <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => cargar()}>Reintentar</Button>}>{err}</Alert>
+      {err ? <Alert severity="error" action={<Button color="inherit" size="small" onClick={recargar}>Reintentar</Button>}>{err}</Alert>
         : <Box sx={{ display: 'grid', justifyItems: 'center', gap: 1.5, textAlign: 'center' }}>
             <CircularProgress />
             <Typography variant="h6" sx={{ fontWeight: 700 }}>Cargando Control de Compras</Typography>
@@ -88,7 +88,7 @@ export default function Tablero() {
             <span>{d.calculado ? `Necesidades calculadas el ${fechaCol(d.calculado)}` : 'Sin cálculo'}{p.ejecucion ? '' : ' · sin corrida del motor'}</span>
           </Tooltip>
         </Typography>
-        <Button size="small" startIcon={cargando ? <CircularProgress size={14} /> : <Refresh />} onClick={() => cargar(true)} disabled={cargando}>Actualizar</Button>
+        <Button size="small" startIcon={cargando ? <CircularProgress size={14} /> : <Refresh />} onClick={actualizar} disabled={cargando}>Actualizar</Button>
       </Box>
       {cargando && <Alert severity="info" icon={<CircularProgress size={16} />} sx={{ my: 1, py: 0 }}>Cargando Control de Compras…</Alert>}
       {err && <Alert severity="error" sx={{ my: 1 }}>{err}</Alert>}
