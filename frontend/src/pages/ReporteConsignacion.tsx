@@ -69,7 +69,7 @@ export default function ReporteConsignacion() {
     <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5, pb: 3 }}>
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, flexWrap: 'wrap' }}>
         <Typography variant="h5" sx={{ fontWeight: 700 }}>Informe consignación</Typography>
-        <Actualizacion op={op} alTerminar={() => { recargarOpciones(); q.refetch() }} />
+        <Actualizacion op={op} sinBotones alTerminar={() => { recargarOpciones(); q.refetch() }} />
       </Box>
       <BarraFiltros op={op} f={f} setF={setF} sinPeriodo extra={periodoExtra} />
       <AvisoEmpresa op={op} />

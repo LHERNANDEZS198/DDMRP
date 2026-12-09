@@ -300,7 +300,7 @@ export function AvisoEmpresa({ op }: { op: Opciones }) {
 }
 
 /** Cuando se actualizo cada tarea y el boton para traer los datos de Siesa (con permiso). Avisa de las tareas que fallaron. */
-export function Actualizacion({ op, alTerminar }: { op: Opciones; alTerminar: () => void }) {
+export function Actualizacion({ op, alTerminar, sinBotones }: { op: Opciones; alTerminar: () => void; sinBotones?: boolean }) {      // sinBotones: solo muestra la fecha de la ultima actualizacion
   const { puede } = useYo(); const [msg, setMsg] = useState(''); const [corre, setCorre] = useState(false)
   const lanzar = async (completo: boolean) => {
     setCorre(true); setMsg('Lanzando la actualización…')
@@ -316,7 +316,7 @@ export function Actualizacion({ op, alTerminar }: { op: Opciones; alTerminar: ()
   return (
     <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
       <Typography variant="caption" color="text.secondary">{ult ? `Datos de Siesa actualizados el ${fechaHora(ult)}` : 'Aún no se han traído datos de Siesa'}</Typography>
-      {puede('gestionar_compras', 'correr_motor') && (<>
+      {!sinBotones && puede('gestionar_compras', 'correr_motor') && (<>
         <Button size="small" startIcon={corre ? <CircularProgress size={14} /> : <Refresh />} disabled={corre} onClick={() => lanzar(false)}>Actualizar datos</Button>
         <Tooltip title="Relee toda la historia de Siesa (tarda más). Úsalo si cambiaste los meses de historia o sospechas diferencias con el Power BI."><span><Button size="small" disabled={corre} onClick={() => lanzar(true)}>Recarga completa</Button></span></Tooltip>
       </>)}
