@@ -22,6 +22,7 @@ import Clasificacion from './pages/Clasificacion'
 import Necesidades from './pages/Necesidades'
 import Tablero from './pages/Tablero'
 import ReporteVentas from './pages/ReporteVentas'
+import ReporteConsignacion from './pages/ReporteConsignacion'
 import ReporteProveedor from './pages/ReporteProveedor'
 import ReporteIndicadores from './pages/ReporteIndicadores'
 import TableroDetalle from './pages/TableroDetalle'
@@ -47,6 +48,7 @@ export const PANTALLAS = [
   { to: '/apertura-tienda', req: ['ver_maestros', 'cargar_maestros'] },
   { to: '/compras/tablero', req: ['ver_control_compras'] },
   { to: '/compras/reportes/ventas', req: ['ver_control_compras'] },
+  { to: '/compras/reportes/consignacion', req: ['ver_control_compras'] },
   { to: '/compras/reportes/proveedor', req: ['ver_control_compras'] },
   { to: '/compras/reportes/indicadores', req: ['ver_control_compras'] },
   { to: '/compras/necesidades', req: ['ver_compras', 'gestionar_compras'] },
@@ -106,6 +108,7 @@ export default function App() {
           <Route path="/compras/tablero" element={<Req to="/compras/tablero"><Tablero /></Req>} />
           <Route path="/compras/tablero/:tipo" element={<Req to="/compras/tablero"><TableroDetalle /></Req>} />
           <Route path="/compras/reportes/ventas" element={<Req to="/compras/reportes/ventas"><ReporteVentas /></Req>} />
+          <Route path="/compras/reportes/consignacion" element={<Req to="/compras/reportes/consignacion"><ReporteConsignacion /></Req>} />
           <Route path="/compras/reportes/proveedor" element={<Req to="/compras/reportes/proveedor"><ReporteProveedor /></Req>} />
           <Route path="/compras/reportes/indicadores" element={<Req to="/compras/reportes/indicadores"><ReporteIndicadores /></Req>} />
           <Route path="/compras/necesidades" element={<Req to="/compras/necesidades"><Necesidades /></Req>} />

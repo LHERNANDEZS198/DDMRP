@@ -32,6 +32,7 @@ export const VISTAS = [
   { grupo: 'Control DDMRP', to: '/control/tendencia', label: 'Tendencia en el tiempo', ayuda: 'Curva del buffer, inventario y flujo neto', req: ['ver_control'] },
   { grupo: 'Control DDMRP', to: '/control/mapa', label: 'Mapa de calor', ayuda: 'Item × tienda × fecha con el color de la zona, como el Excel', req: ['ver_control'] },
   { grupo: 'Compras', to: '/compras/tablero', label: 'Control compras', ayuda: 'Qué pedir, OC en vuelo, lo no recibido, riesgo y exceso del CEDI', req: ['ver_control_compras'] },
+  { grupo: 'Compras', to: '/compras/reportes/consignacion', label: 'Informe consignación', ayuda: 'Ventas e inventario de lo marcado en consignación, con Excel para el proveedor', req: ['ver_control_compras'] },
   { grupo: 'Compras', to: '/compras/reportes/ventas', label: 'Ventas por producto', ayuda: 'Unidades, venta neta, costo y % rentabilidad por producto', req: ['ver_control_compras'] },
   { grupo: 'Compras', to: '/compras/reportes/indicadores', label: 'Indicadores de compras', ayuda: 'Por mes: GMROI, OTIF del proveedor y % de abastecimiento; dónde está el capital y qué productos no lo pagan', req: ['ver_control_compras'] },
   { grupo: 'Compras', to: '/compras/reportes/proveedor', label: 'Proveedor / PT', ayuda: 'Compras vs ventas, rentabilidad y cumplimiento (OTIF) por mes', req: ['ver_control_compras'] },

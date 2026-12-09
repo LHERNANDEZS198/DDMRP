@@ -12,7 +12,11 @@ from .. import progreso
 import logging
 import re
 import time
+import io
 from datetime import date, timedelta
+from fastapi.responses import Response
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, Side
 from .. import gmroi as gm
 from ..bitacora import usuario_de
 from ..db import pg
@@ -236,6 +240,102 @@ def ventas_producto(empresa: str | None = None, desde: str | None = None, hasta:
     for r in filas:
         r["margen"] = r["neta"] - r["costo"]
     return {"kpis": kpi, "serie": serie, "resumen": resumen_canal, "filas": filas, "total_filas": total_filas, "recortado": total_filas > len(filas), "actualizacion": act}
+
+
+# ---------------------------------------------------------------- Informe de consignacion
+CONSIG_PLAN, CONSIG_CRIT = "007", "0001"      # mercancia en consignacion = criterio 0001 del plan 007 de Siesa (igual que en Necesidades de compra)
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+
+def _mes_cerrado(hoy: date | None = None) -> str:
+    """El ultimo mes calendario completo (AAAAMM): el periodo por defecto del informe."""
+    h = hoy or date.today()
+    return f"{h.year - 1}12" if h.month == 1 else f"{h.year}{h.month - 1:02d}"
+
+
+def _consignacion(user, empresa, desde, hasta, labs, categorias, acciones, q, crit, skus, solo_ventas: bool, limite: int) -> dict:
+    """Items marcados en consignacion con sus ventas del periodo (unidades) y su inventario de hoy (CEDI + tiendas). Costo = el de compras (manual > cotizacion de Siesa > ultima compra,
+    y si no hay, el costo promedio); IVA = tarifa del item. Sin periodo: el ultimo mes cerrado. Los filtros de laboratorio, categoria, accion, criterios y SKU son los de los demas informes."""
+    d = (desde or "").strip() or _mes_cerrado()
+    h = (hasta or "").strip() or d
+    for nombre, v in (("desde", d), ("hasta", h)):
+        if not (v.isdigit() and len(v) == 6):
+            raise HTTPException(400, f"El periodo «{nombre}» debe ser AAAAMM (ej. 202610)")
+    if d > h:
+        raise HTTPException(400, "«Desde» no puede ser posterior a «Hasta»")
+    f = Filtros(user, empresa, None, None, labs, categorias, acciones, None, q, crit=crit, skus=skus)      # sin periodo: los filtros solo recortan los items; el periodo se aplica a las ventas
+    joins, w, p = f.base("(SELECT empresa, producto_id FROM ddmrp.item_criterio WHERE plan_id = :cn_plan AND criterio_id = :cn_crit)")
+    p |= {"cn_plan": CONSIG_PLAN, "cn_crit": CONSIG_CRIT, "d": d, "h": h, "lim": min(max(int(limite), 10), TOPE_FILAS)}
+    fe = "WHERE empresa = ANY(:emp)" if f.emp else ""
+    sql = f"""WITH it AS (SELECT DISTINCT x.empresa, x.producto_id, mi.descripcion, COALESCE(mi.categoria || ' - ' || NULLIF(lb.nombre, ''), mi.categoria, '') AS laboratorio {joins} WHERE {w})
+              SELECT it.empresa, it.producto_id, COALESCE(it.descripcion, '') AS descripcion, it.laboratorio, COALESCE(pv.nombre, '') AS razon_social,
+                     COALESCE(icm.iva_tasa, 0)::float8 AS iva_tasa, COALESCE(icm.cotizacion, icm.cotizacion_siesa, icm.ultimo_costo, ci.costo, 0)::float8 AS costo,
+                     COALESCE(ve.cantidad, 0)::float8 AS cantidad, COALESCE(ve.neta, 0)::float8 AS venta_neta,
+                     COALESCE(ivc.disp, 0)::float8 AS inv_cedi, COALESCE(ivt.disp, 0)::float8 AS inv_tiendas
+              FROM it
+              LEFT JOIN ddmrp.item_compra icm ON icm.empresa = it.empresa AND icm.producto_id = it.producto_id
+              LEFT JOIN ddmrp.proveedor pv ON pv.empresa = icm.empresa AND pv.proveedor_id = icm.proveedor_id AND pv.sucursal = icm.sucursal
+              LEFT JOIN ddmrp.costo_item ci ON ci.empresa = it.empresa AND ci.producto_id = it.producto_id
+              LEFT JOIN (SELECT empresa, producto_id, SUM(cantidad) AS cantidad, SUM(valor_bruto - descuento) AS neta FROM ddmrp.rep_venta_mes WHERE periodo BETWEEN :d AND :h GROUP BY 1, 2) ve
+                     ON ve.empresa = it.empresa AND ve.producto_id = it.producto_id
+              LEFT JOIN (SELECT empresa, producto_id, SUM(disponible) AS disp FROM ddmrp.inventario_cedi {fe} GROUP BY 1, 2) ivc ON ivc.empresa = it.empresa AND ivc.producto_id = it.producto_id
+              LEFT JOIN (SELECT empresa, producto_id, SUM(disponible) AS disp FROM ddmrp.inventario_actual {fe} GROUP BY 1, 2) ivt ON ivt.empresa = it.empresa AND ivt.producto_id = it.producto_id
+              WHERE {"COALESCE(ve.cantidad, 0) <> 0" if solo_ventas else "(COALESCE(ve.cantidad, 0) <> 0 OR COALESCE(ivc.disp, 0) + COALESCE(ivt.disp, 0) <> 0)"}
+              ORDER BY it.laboratorio, it.producto_id LIMIT :lim"""
+    with pg.connect() as c:
+        filas = _filas(c, sql, p)
+        total_filas = c.execute(text(f"SELECT count(*) FROM (SELECT DISTINCT x.empresa, x.producto_id {joins} WHERE {w}) t"), p).scalar() or 0
+        act = _actualizacion(c)
+    for r in filas:
+        iva_und = r["costo"] * r["iva_tasa"] / 100
+        r.update(costo_total=r["costo"] * r["cantidad"], iva_und=iva_und, iva_total=iva_und * r["cantidad"], inventario=r["inv_cedi"] + r["inv_tiendas"])
+        r["total"] = r["costo_total"] + r["iva_total"]
+    kpi = {"items": len(filas), "con_ventas": sum(1 for r in filas if r["cantidad"]), "unidades": sum(r["cantidad"] for r in filas), "costo_total": sum(r["costo_total"] for r in filas),
+           "iva_total": sum(r["iva_total"] for r in filas), "total": sum(r["total"] for r in filas), "inventario": sum(r["inventario"] for r in filas),
+           "inv_valor": sum(r["inventario"] * r["costo"] for r in filas), "sin_costo": sum(1 for r in filas if not r["costo"])}
+    return {"filas": filas, "kpis": kpi, "desde": d, "hasta": h, "hoy": date.today().isoformat(), "total_items": total_filas, "actualizacion": act}
+
+
+@router.get("/consignacion")
+def consignacion(empresa: str | None = None, desde: str | None = None, hasta: str | None = None, labs: str | None = None, categorias: str | None = None, acciones: str | None = None,
+                 q: str | None = None, crit: str | None = None, skus: str | None = None, solo_ventas: bool = False, limite: int = 3000, user=Depends(requiere("ver_control_compras"))):
+    """Informe de consignacion: items marcados en consignacion, sus ventas del periodo y su inventario de hoy."""
+    return _consignacion(user, empresa, desde, hasta, labs, categorias, acciones, q, crit, skus, solo_ventas, limite)
+
+
+@router.get("/consignacion/excel")
+def consignacion_excel(empresa: str | None = None, desde: str | None = None, hasta: str | None = None, labs: str | None = None, categorias: str | None = None, acciones: str | None = None,
+                       q: str | None = None, crit: str | None = None, skus: str | None = None, solo_ventas: bool = False, user=Depends(requiere("ver_control_compras"))):
+    """El informe de consignacion como el formato que se le envia al proveedor (una hoja con REFERENCIA, DESCRIPCION, IVA, VENTAS, COSTO… y subtotales), sobre los mismos filtros de la pantalla."""
+    d = _consignacion(user, empresa, desde, hasta, labs, categorias, acciones, q, crit, skus, solo_ventas, TOPE_FILAS)
+    wb = Workbook(); ws = wb.active; ws.title = "Hoja1"
+    cab = ["REFERENCIA", "DESCRIPCIÓN", "IVA", "VENTAS", "COSTO", "COSTO X UND", "IVA X UND", "IVA TOTAL", "TOTAL", "INVENTARIO ", "LABORATORIO", "RAZÓN SOCIAL", "FECHA REPORTE"]
+    fino = Side(style="thin"); borde = Border(left=fino, right=fino, top=fino, bottom=fino)
+    for i, t in enumerate(cab, 1):
+        c = ws.cell(row=1, column=i, value=t); c.font = Font(bold=True); c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True); c.border = borde
+    miles = '_-* #,##0_-;\\-* #,##0_-;_-* "-"??_-;_-@_-'
+    hoy = date.fromisoformat(d["hoy"])
+    for n, r in enumerate(d["filas"], 2):
+        # las mismas formulas del formato: COSTO X UND = costo x ventas; IVA X UND = costo x tarifa; IVA TOTAL = IVA X UND x ventas; TOTAL = COSTO X UND + IVA TOTAL
+        fila = [r["producto_id"], r["descripcion"], (r["iva_tasa"] or 0) / 100, r["cantidad"], r["costo"], f"=+E{n}*D{n}", f"=+E{n}*C{n}", f"=+G{n}*D{n}", f"=+F{n}+H{n}", r["inventario"], r["laboratorio"], r["razon_social"], hoy]
+        for i, v in enumerate(fila, 1):
+            c = ws.cell(row=n, column=i, value=v)
+            if i == 3: c.number_format = "0%"
+            elif i in (5, 6, 7, 8, 9): c.number_format = miles
+            elif i == 13: c.number_format = "dd/mm/yyyy"
+    ult = len(d["filas"]) + 1
+    if d["filas"]:      # fila de subtotales (SUBTOTAL respeta el filtro de Excel): IVA total, total e inventario, como el formato
+        for col in "HIJ":
+            ws[f"{col}{ult + 1}"] = f"=SUBTOTAL(9,{col}2:{col}{ult})"; ws[f"{col}{ult + 1}"].font = Font(bold=True)
+            ws[f"{col}{ult + 1}"].number_format = miles if col != "J" else "#,##0"
+        ws.auto_filter.ref = f"A1:M{ult}"
+    for col, ancho in zip("ABCDEFGHIJKLM", (15.7, 44.4, 6, 10, 10.6, 18.1, 12.6, 14, 14, 14, 30, 47.1, 15.1)):
+        ws.column_dimensions[col].width = ancho
+    ws.freeze_panes = "A2"
+    buf = io.BytesIO(); wb.save(buf)
+    per = f"{MESES[int(d['desde'][4:]) - 1].capitalize()}{d['desde'][:4]}" if d["desde"] == d["hasta"] else f"{d['desde']}-{d['hasta']}"
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="Informe_Consignacion_{per}.xlsx"'})
 
 
 @router.get("/proveedor")

@@ -11,6 +11,8 @@ const ESTADO: Record<string, { txt: string; color: 'default' | 'info' | 'warning
   error: { txt: 'Error', color: 'error' }, cancelado: { txt: 'Cancelado', color: 'default' }, incierta: { txt: 'Incierto', color: 'warning' },
 }
 const EN_CURSO = ['borrador', 'en_bpm', 'en_revision', 'aprobada']
+// fecha en que se entregó al BPM (la de creación mientras siga en borrador, sin entregar)
+const fechaEnvio = (e: any) => { const v = e.enviado ?? e.creado; if (!v) return ''; const f = new Date(v); return isNaN(+f) ? '' : f.toLocaleString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) }
 
 export default function DespachosSiesa({ abierto, onClose, empresa }: { abierto: boolean; onClose: () => void; empresa: string }) {
   const [d, setD] = useState<any>({ envios: [], resumen: {}, puede_reintentar: [] })
@@ -33,12 +35,13 @@ export default function DespachosSiesa({ abierto, onClose, empresa }: { abierto:
         <Stack direction="row" spacing={1} sx={{ mb: 1 }}>{Object.entries(d.resumen).map(([k, n]) => <Chip key={k} size="small" color={ESTADO[k]?.color} label={`${ESTADO[k]?.txt ?? k}: ${n}`} />)}</Stack>
         {msg && <Alert severity="info" onClose={() => setMsg('')} sx={{ mb: 1 }}>{msg}</Alert>}
         <Table size="small" stickyHeader>
-          <TableHead><TableRow><TableCell>Referencia</TableCell><TableCell>Estado</TableCell><TableCell>Siesa</TableCell><TableCell align="right">Tiendas</TableCell><TableCell align="right">Unidades</TableCell>
+          <TableHead><TableRow><TableCell>Referencia</TableCell><TableCell>Fecha envío</TableCell><TableCell>Estado</TableCell><TableCell>Siesa</TableCell><TableCell align="right">Tiendas</TableCell><TableCell align="right">Unidades</TableCell>
             <TableCell align="right">Valor</TableCell><TableCell>Mensaje</TableCell><TableCell /></TableRow></TableHead>
           <TableBody>
             {d.envios.map((e: any) => (
               <TableRow key={e.id} hover>
                 <TableCell><Button size="small" onClick={() => ver(e.id)}>{e.referencia}</Button></TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{fechaEnvio(e)}</TableCell>
                 <TableCell><Chip size="small" color={ESTADO[e.estado]?.color} label={ESTADO[e.estado]?.txt ?? e.estado} /></TableCell>
                 <TableCell>{e.siesa_consecutivo ?? ''}</TableCell>
                 <TableCell align="right">{e.tiendas}</TableCell>
@@ -47,7 +50,7 @@ export default function DespachosSiesa({ abierto, onClose, empresa }: { abierto:
                 <TableCell sx={{ maxWidth: 360 }}><Typography variant="caption">{e.mensaje}</Typography></TableCell>
                 <TableCell>{d.puede_reintentar.includes(e.estado) && <Tooltip title="Reintentar (antes se verifica en Siesa si ya quedó creado)"><IconButton size="small" onClick={() => reintentar(e.id)}><Replay fontSize="small" /></IconButton></Tooltip>}</TableCell>
               </TableRow>))}
-            {!d.envios.length && <TableRow><TableCell colSpan={8}><Typography color="text.secondary">Sin envíos en los últimos 30 días.</Typography></TableCell></TableRow>}
+            {!d.envios.length && <TableRow><TableCell colSpan={9}><Typography color="text.secondary">Sin envíos en los últimos 30 días.</Typography></TableCell></TableRow>}
           </TableBody>
         </Table>
         {det && <Box sx={{ mt: 2 }}>
