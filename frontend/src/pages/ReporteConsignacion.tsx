@@ -46,7 +46,8 @@ export default function ReporteConsignacion() {
     num('iva_und', 'IVA x und', pesos2, 115, 'Costo × tarifa de IVA'),
     num('iva_total', 'IVA total', pesos, 120, 'IVA x und × ventas'),
     num('total', 'Total', pesos, 130, 'Costo x und + IVA total'),
-    num('inv_cedi', 'Inv. CEDI', ent, 100), num('inv_tiendas', 'Inv. tiendas', ent, 105), num('inventario', 'Inventario', ent, 105, 'CEDI + tiendas, hoy'),
+    num('inventario', 'Inventario', ent, 105, 'Existencia actual en todas las bodegas, leída de Siesa (igual a «Existencia a la fecha por bodega»)'),
+    num('disp_ddmrp', 'Disp. DDMRP', ent, 110, 'Solo informativo: lo disponible para el modelo (CEDI en ubicaciones comprometibles + tiendas, menos lo comprometido). No es lo que se reporta al proveedor'),
     { field: 'laboratorio', headerName: 'Laboratorio', width: 200, filter: true },
     { field: 'razon_social', headerName: 'Razón social', width: 260, filter: true },
   ], [])
@@ -74,6 +75,7 @@ export default function ReporteConsignacion() {
       <AvisoEmpresa op={op} />
       {(e2 || errExcel) && <Alert severity="error">{e2 || errExcel}</Alert>}
       {!!d && !d.filas.length && !cargando && <Alert severity="info">No hay productos en consignación con estos filtros y periodo.</Alert>}
+      {!!d?.avisos?.length && <Alert severity="warning">{d.avisos.join(' · ')}</Alert>}
       {!!k?.sin_costo && <Alert severity="warning">{ent(k.sin_costo)} producto(s) sin costo: salen con costo 0 en el informe.</Alert>}
       <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', opacity: cargando ? .6 : 1 }}>
         <Kpi titulo="Productos" valor={k ? ent(k.items) : '…'} sub={k ? `${ent(k.con_ventas)} con ventas` : undefined} />

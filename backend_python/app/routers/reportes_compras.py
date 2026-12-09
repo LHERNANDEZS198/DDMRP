@@ -19,7 +19,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
 from .. import gmroi as gm
 from ..bitacora import usuario_de
-from ..db import pg
+from ..config import settings
+from ..db import pg, siesa_engine
 from ..etl.reportes_compras import config as cfg_rep, sincronizar_reportes_compras
 from ..modo import fijar_modo, solo_cedi
 from ..security import asignaciones, requiere
@@ -253,6 +254,32 @@ def _mes_cerrado(hoy: date | None = None) -> str:
     return f"{h.year - 1}12" if h.month == 1 else f"{h.year}{h.month - 1:02d}"
 
 
+def _existencia_siesa(ids: dict[str, list[str]]) -> tuple[dict, list[str]]:
+    """Existencia fisica actual de cada item sumada en TODAS las bodegas (t400, lo que da «Existencia a la fecha por bodega» de Siesa). No usa el saldo de consignacion recibida (t415): ese
+    es un acumulado de lo recibido sin periodo y no baja con lo ya vendido. Tampoco es el «disponible» del modelo. Solo lectura sobre los items pedidos. Devuelve ({(empresa, item): existencia}, avisos)."""
+    from sqlalchemy import bindparam
+    out: dict = {}; avisos: list[str] = []
+    bases = {"05": settings.siesa_db, "21": settings.siesa_db_s}
+    sql = text("SELECT RTRIM(i.f120_referencia) AS ref, CONVERT(float, SUM(e.f400_cant_existencia_1)) AS saldo FROM t400_cm_existencia e "
+               "JOIN t121_mc_items_extensiones x ON x.f121_rowid = e.f400_rowid_item_ext JOIN t120_mc_items i ON i.f120_rowid = x.f121_rowid_item "
+               "WHERE e.f400_id_cia = :cia AND i.f120_id_cia = :cia AND RTRIM(i.f120_referencia) IN :ids GROUP BY RTRIM(i.f120_referencia)").bindparams(bindparam("ids", expanding=True))
+    for emp, lista in ids.items():
+        db = bases.get(emp)
+        if not lista:
+            continue
+        if not settings.siesa_host or not db:
+            avisos.append(f"Empresa {emp}: Siesa no esta configurado, el inventario sale en 0"); continue
+        try:
+            with siesa_engine(db).connect() as cn:
+                for i in range(0, len(lista), 500):
+                    for r in cn.execute(sql, {"cia": settings.siesa_cia, "ids": lista[i:i + 500]}):
+                        out[(emp, r[0])] = float(r[1] or 0)
+        except Exception as e:
+            log.warning("Informe consignacion: existencia de Siesa (empresa %s) no leida: %s", emp, e)
+            avisos.append(f"Empresa {emp}: no se pudo leer el inventario de Siesa ({str(e)[:120]})")
+    return out, avisos
+
+
 def _consignacion(user, empresa, desde, hasta, labs, categorias, acciones, q, crit, skus, solo_ventas: bool, limite: int) -> dict:
     """Items marcados en consignacion con sus ventas del periodo (unidades) y su inventario de hoy (CEDI + tiendas). Costo = el de compras (manual > cotizacion de Siesa > ultima compra,
     y si no hay, el costo promedio); IVA = tarifa del item. Sin periodo: el ultimo mes cerrado. Los filtros de laboratorio, categoria, accion, criterios y SKU son los de los demas informes."""
@@ -271,7 +298,7 @@ def _consignacion(user, empresa, desde, hasta, labs, categorias, acciones, q, cr
               SELECT it.empresa, it.producto_id, COALESCE(it.descripcion, '') AS descripcion, it.laboratorio, COALESCE(pv.nombre, '') AS razon_social,
                      COALESCE(icm.iva_tasa, 0)::float8 AS iva_tasa, COALESCE(icm.cotizacion, icm.cotizacion_siesa, icm.ultimo_costo, ci.costo, 0)::float8 AS costo,
                      COALESCE(ve.cantidad, 0)::float8 AS cantidad, COALESCE(ve.neta, 0)::float8 AS venta_neta,
-                     COALESCE(ivc.disp, 0)::float8 AS inv_cedi, COALESCE(ivt.disp, 0)::float8 AS inv_tiendas
+                     COALESCE(ivc.disp, 0)::float8 + COALESCE(ivt.disp, 0)::float8 AS disp_ddmrp
               FROM it
               LEFT JOIN ddmrp.item_compra icm ON icm.empresa = it.empresa AND icm.producto_id = it.producto_id
               LEFT JOIN ddmrp.proveedor pv ON pv.empresa = icm.empresa AND pv.proveedor_id = icm.proveedor_id AND pv.sucursal = icm.sucursal
@@ -280,20 +307,23 @@ def _consignacion(user, empresa, desde, hasta, labs, categorias, acciones, q, cr
                      ON ve.empresa = it.empresa AND ve.producto_id = it.producto_id
               LEFT JOIN (SELECT empresa, producto_id, SUM(disponible) AS disp FROM ddmrp.inventario_cedi {fe} GROUP BY 1, 2) ivc ON ivc.empresa = it.empresa AND ivc.producto_id = it.producto_id
               LEFT JOIN (SELECT empresa, producto_id, SUM(disponible) AS disp FROM ddmrp.inventario_actual {fe} GROUP BY 1, 2) ivt ON ivt.empresa = it.empresa AND ivt.producto_id = it.producto_id
-              WHERE {"COALESCE(ve.cantidad, 0) <> 0" if solo_ventas else "(COALESCE(ve.cantidad, 0) <> 0 OR COALESCE(ivc.disp, 0) + COALESCE(ivt.disp, 0) <> 0)"}
-              ORDER BY it.laboratorio, it.producto_id LIMIT :lim"""
+              ORDER BY it.laboratorio, it.producto_id"""
     with pg.connect() as c:
         filas = _filas(c, sql, p)
         total_filas = c.execute(text(f"SELECT count(*) FROM (SELECT DISTINCT x.empresa, x.producto_id {joins} WHERE {w}) t"), p).scalar() or 0
         act = _actualizacion(c)
+    ex, avisos = _existencia_siesa({e: [r["producto_id"] for r in filas if r["empresa"] == e] for e in {r["empresa"] for r in filas}})
+    for r in filas:
+        r["inventario"] = ex.get((r["empresa"], r["producto_id"]), 0.0)
+    filas = [r for r in filas if r["cantidad"] != 0 or (not solo_ventas and r["inventario"] != 0)][:p["lim"]]
     for r in filas:
         iva_und = r["costo"] * r["iva_tasa"] / 100
-        r.update(costo_total=r["costo"] * r["cantidad"], iva_und=iva_und, iva_total=iva_und * r["cantidad"], inventario=r["inv_cedi"] + r["inv_tiendas"])
+        r.update(costo_total=r["costo"] * r["cantidad"], iva_und=iva_und, iva_total=iva_und * r["cantidad"])
         r["total"] = r["costo_total"] + r["iva_total"]
     kpi = {"items": len(filas), "con_ventas": sum(1 for r in filas if r["cantidad"]), "unidades": sum(r["cantidad"] for r in filas), "costo_total": sum(r["costo_total"] for r in filas),
            "iva_total": sum(r["iva_total"] for r in filas), "total": sum(r["total"] for r in filas), "inventario": sum(r["inventario"] for r in filas),
            "inv_valor": sum(r["inventario"] * r["costo"] for r in filas), "sin_costo": sum(1 for r in filas if not r["costo"])}
-    return {"filas": filas, "kpis": kpi, "desde": d, "hasta": h, "hoy": date.today().isoformat(), "total_items": total_filas, "actualizacion": act}
+    return {"filas": filas, "kpis": kpi, "desde": d, "hasta": h, "hoy": date.today().isoformat(), "total_items": total_filas, "actualizacion": act, "avisos": avisos}
 
 
 @router.get("/consignacion")
