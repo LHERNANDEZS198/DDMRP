@@ -137,6 +137,7 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
   const [tras, setTras] = useState<any[] | null>(null)
   const [prot, setProt] = useState<any[] | null>(null)
   const [tipo, setTipo] = useState<string>('')
+  const [tienda, setTienda] = useState<string>('')      // '' = todas; con una, todo el resultado se limita a lo que esa tienda envía o recibe
   const [corriendo, setCorriendo] = useState(false)
   // parametros de la corrida
   const [desc, setDesc] = useState(false)
@@ -155,7 +156,7 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
     cargarLista()
   }, [emp])
   useEffect(() => {
-    setDet(null); setTras(null); setProt(null)
+    setDet(null); setTras(null); setProt(null); setTienda('')
     if (!cid) return
     api('/siri/corridas/' + cid).then(setDet).catch(e => setMsg('Error: ' + e.message))
     api('/siri/corridas/' + cid + '/traslados').then(setTras).catch(e => setMsg('Error: ' + e.message))
@@ -179,20 +180,31 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
   const k = det?.kpis ?? {}
   const tiendas: Tienda[] = op?.tiendas ?? []
   const codigos = tiendas.map(t => t.bodega_id)
+  // etiquetas de los filtros: «codigo · descripcion» (el valor que se manda sigue siendo el codigo)
+  const etq = useMemo(() => {
+    const lab = new Map<string, string>((op?.laboratorios ?? []).map((l: any) => [l.codigo, l.nombre ? `${l.codigo} · ${l.nombre}` : l.codigo]))
+    const zona = new Map<string, string>((op?.zonas ?? []).map((z: any) => [z.codigo, `${z.codigo} · ${z.nombre ?? ''} (${z.tiendas} tiendas)`]))
+    const tienda = new Map<string, string>(tiendas.map(t => [t.bodega_id, `${t.bodega_id} · ${t.descripcion ?? ''}${t.ciudad ? ` (${t.ciudad})` : ''}`]))
+    return { lab: (c: string) => lab.get(c) ?? c, zona: (c: string) => zona.get(c) ?? c, tienda: (c: string) => tienda.get(c) ?? c }
+  }, [op, tiendas])
+  const labCods: string[] = (op?.laboratorios ?? []).map((l: any) => l.codigo)
+  const zonaCods: string[] = (op?.zonas ?? []).map((z: any) => z.codigo)
   const { puntos, lineas } = useMemo(() => {
     const mov = new Map<string, any>((det?.tiendas ?? []).map((t: any) => [t.bodega_id, t]))
     const maxV = Math.max(1, ...(det?.tiendas ?? []).map((t: any) => Math.max(t.sale, t.entra)))
     const puntos: Punto[] = tiendas.filter(t => t.lat != null && t.lng != null).map(t => {
       const m = mov.get(t.bodega_id); const sale = m?.sale ?? 0, entra = m?.entra ?? 0
       const color = sale > 0 ? '#d32f2f' : entra > 0 ? '#2e7d32' : '#9e9e9e'
-      return { id: `${t.bodega_id} · ${t.descripcion ?? ''}`, lat: t.lat!, lng: t.lng!, color, radio: 4 + 10 * Math.sqrt(Math.max(sale, entra) / maxV),
+      return { id: `${t.bodega_id} · ${t.descripcion ?? ''}`, lat: t.lat!, lng: t.lng!, color, radio: (t.bodega_id === tienda ? 4 : 0) + 4 + 10 * Math.sqrt(Math.max(sale, entra) / maxV),
+        borde: t.bodega_id === tienda ? '#000' : undefined,
         popup: `<b>${esc(t.bodega_id)}</b> ${esc(t.descripcion ?? '')}<br>${esc(t.ciudad ?? '')}${sale ? `<br>Sale: <b>${cop(sale)}</b>` : ''}${entra ? `<br>Entra: <b>${cop(entra)}</b>` : ''}` }
     })
-    const lineas: Linea[] = (det?.rutas ?? []).filter((r: any) => r.lat_o != null && r.lat_d != null).map((r: any) => ({
+    const lineas: Linea[] = (det?.rutas ?? []).filter((r: any) => r.lat_o != null && r.lat_d != null && (!tienda || r.origen === tienda || r.destino === tienda)).map((r: any) => ({
       a: [r.lat_o, r.lng_o], b: [r.lat_d, r.lng_d], peso: r.valor, color: r.prorrateo ? '#8e24aa' : '#1565c0', punteada: r.prorrateo,
       popup: `<b>${esc(r.origen)} → ${esc(r.destino)}</b><br>${esc(r.ciudad_origen ?? '')} → ${esc(r.ciudad_destino ?? '')} · ${Math.round(r.km ?? 0)} km<br>${r.referencias} ref · ${und(r.unidades)} und · <b>${cop(r.valor)}</b>` }))
-    return { puntos, lineas }
-  }, [det, tiendas])
+    const relacionadas = new Set<string>([tienda, ...(det?.rutas ?? []).filter((r: any) => r.origen === tienda || r.destino === tienda).flatMap((r: any) => [r.origen, r.destino])])
+    return { puntos: tienda ? puntos.filter(p => relacionadas.has(p.id.split(' · ')[0])) : puntos, lineas }
+  }, [det, tiendas, tienda])
 
   const colsRutas: ColDef[] = [
     { field: 'origen', headerName: 'Origen', width: 90, pinned: 'left' }, { field: 'nombre_origen', headerName: 'Nombre', width: 150 }, { field: 'ciudad_origen', headerName: 'Ciudad', width: 110 },
@@ -226,8 +238,32 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
     { field: 'meses_antiguedad', headerName: 'Meses desde la entrada', type: 'numericColumn', width: 160, valueFormatter: p => p.value == null ? '' : p.value.toLocaleString('es-CO', { maximumFractionDigits: 1 }) },
     { field: 'valor', headerName: 'Valor', type: 'numericColumn', width: 115, valueFormatter: p => cop(p.value) },
   ]
-  const vistaTras = useMemo(() => (tras ?? []).filter(t => !tipo || t.tipo === tipo), [tras, tipo])
-  const conteo = useMemo(() => { const m: Record<string, number> = {}; (tras ?? []).forEach(t => { m[t.tipo] = (m[t.tipo] ?? 0) + 1 }); return m }, [tras])
+  const trasT = useMemo(() => (tras ?? []).filter(t => !tienda || t.origen === tienda || t.destino === tienda), [tras, tienda])
+  const vistaTras = useMemo(() => trasT.filter(t => !tipo || t.tipo === tipo), [trasT, tipo])
+  const conteo = useMemo(() => { const m: Record<string, number> = {}; trasT.forEach(t => { m[t.tipo] = (m[t.tipo] ?? 0) + 1 }); return m }, [trasT])
+  const rutasT = useMemo(() => (det?.rutas ?? []).filter((r: any) => !tienda || r.origen === tienda || r.destino === tienda), [det, tienda])
+  const protT = useMemo(() => (prot ?? []).filter(p => !tienda || p.bodega_id === tienda), [prot, tienda])
+  // resumen de la tienda elegida
+  const resT = useMemo(() => {
+    if (!tienda) return null
+    const r = { sale: 0, uSale: 0, entra: 0, uEntra: 0, cedi: 0, sin: 0, refs: new Set<string>(), destinos: new Set<string>(), origenes: new Set<string>() }
+    for (const t of trasT) {
+      if (t.origen === tienda) {
+        r.refs.add(t.producto_id)
+        if (t.tipo === 'CEDI') r.cedi += t.valor ?? 0
+        else if (t.tipo === 'SIN_DESTINO') r.sin += t.valor ?? 0
+        else { r.sale += t.valor ?? 0; r.uSale += t.unidades; r.destinos.add(t.destino) }
+      } else if (t.destino === tienda) { r.entra += t.valor ?? 0; r.uEntra += t.unidades; r.origenes.add(t.origen) }
+    }
+    return { ...r, prot: protT.reduce((a, p) => a + (p.valor ?? 0), 0), envia: trasT.some(t => t.origen === tienda) }
+  }, [tienda, trasT, protT])
+  // tiendas con algo en la corrida (envian, reciben o tienen protegidos), de mayor a menor valor que sale
+  const opcTiendas = useMemo(() => {
+    const m = new Map<string, number>((det?.tiendas ?? []).map((t: any) => [t.bodega_id, t.sale]))
+    ;(prot ?? []).forEach(p => { if (!m.has(p.bodega_id)) m.set(p.bodega_id, 0) })
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b)
+  }, [det, prot])
+  const salePor = useMemo(() => new Map<string, any>((det?.tiendas ?? []).map((t: any) => [t.bodega_id, t])), [det])
   const fe = det?.parametros?.fechas_entrada
 
   return (
@@ -241,16 +277,16 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
         </Stack>
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
           <FormControlLabel control={<Switch checked={desc} onChange={e => setDesc(e.target.checked)} color="secondary" />} label="Modo descontinuados" />
-          <Autocomplete multiple size="small" options={op?.laboratorios ?? []} value={labs} onChange={(_, v) => setLabs(v)} sx={{ minWidth: 240, flex: 1 }}
+          <Autocomplete multiple size="small" options={labCods} getOptionLabel={etq.lab} value={labs} onChange={(_, v) => setLabs(v)} sx={{ minWidth: 240, flex: 1 }}
             renderInput={p => <TextField {...p} label={desc ? 'Laboratorios descontinuados' : 'Solo estos laboratorios'} />} />
           <TextField size="small" label={desc ? 'Referencias descontinuadas' : 'Solo estas referencias'} placeholder="pega códigos separados por coma o espacio" value={refs} onChange={e => setRefs(e.target.value)} sx={{ minWidth: 240, flex: 1 }} />
         </Stack>
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-          <Autocomplete multiple size="small" options={op?.zonas ?? []} value={zonas} onChange={(_, v) => setZonas(v)} sx={{ minWidth: 200, flex: 1 }}
+          <Autocomplete multiple size="small" options={zonaCods} getOptionLabel={etq.zona} value={zonas} onChange={(_, v) => setZonas(v)} sx={{ minWidth: 200, flex: 1 }}
             renderInput={p => <TextField {...p} label="Solo estas zonas" />} />
-          <Autocomplete multiple size="small" options={codigos} value={exO} onChange={(_, v) => setExO(v)} sx={{ minWidth: 200, flex: 1 }}
+          <Autocomplete multiple size="small" options={codigos} getOptionLabel={etq.tienda} value={exO} onChange={(_, v) => setExO(v)} sx={{ minWidth: 200, flex: 1 }}
             renderInput={p => <TextField {...p} label="No envían (esta corrida)" />} />
-          <Autocomplete multiple size="small" options={codigos} value={exD} onChange={(_, v) => setExD(v)} sx={{ minWidth: 200, flex: 1 }}
+          <Autocomplete multiple size="small" options={codigos} getOptionLabel={etq.tienda} value={exD} onChange={(_, v) => setExD(v)} sx={{ minWidth: 200, flex: 1 }}
             renderInput={p => <TextField {...p} label="No reciben (esta corrida)" />} />
           <Button variant="contained" startIcon={<PlayArrow />} disabled={!correrOk || corriendo || !op?.ejecucion} onClick={correr}>Correr SIRI</Button>
         </Stack>
@@ -276,6 +312,25 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
         {fe && !fe.ok && <Alert severity="warning" sx={{ py: 0 }}>Periodo de gracia de productos nuevos inactivo en esta corrida: {fe.error}.</Alert>}
         {k.tiendas_sin_coordenadas > 0 && <Alert severity="warning" sx={{ py: 0 }}>{k.tiendas_sin_coordenadas} tienda(s) sin coordenadas: no abren rutas (ni envían ni reciben tienda a tienda). Corrígelas en la pestaña Coordenadas.</Alert>}
         {k.skus_sin_costo_con_exceso > 0 && <Alert severity="warning" sx={{ py: 0 }}>{k.skus_sin_costo_con_exceso} referencia(s) con exceso y sin costo: valen $0 para el flete y casi nunca abren una ruta solas.</Alert>}
+        <Paper variant="outlined" sx={{ p: 1.25, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', bgcolor: tienda ? '#f3f7ea' : undefined }}>
+          <Autocomplete size="small" options={opcTiendas} value={tienda || null} onChange={(_, v) => { setTienda(v ?? ''); setTipo('') }} sx={{ minWidth: 380 }}
+            getOptionLabel={b => { const t = salePor.get(b); return `${etq.tienda(b)}${t?.sale ? ` — sale ${cop(t.sale)}` : t?.entra ? ` — recibe ${cop(t.entra)}` : ''}` }}
+            renderInput={p => <TextField {...p} label="Ver una tienda" placeholder="Todas las tiendas" />} />
+          {resT && <>
+            <Chip size="small" color="error" variant="outlined" label={`Envía a tiendas ${cop(resT.sale)} · ${und(resT.uSale)} und · ${resT.destinos.size} destino(s)`} />
+            {resT.cedi > 0 && <Chip size="small" color="warning" variant="outlined" label={`Al CEDI ${cop(resT.cedi)}`} />}
+            {resT.sin > 0 && <Chip size="small" variant="outlined" label={`Sin destino ${cop(resT.sin)}`} />}
+            {resT.entra > 0 && <Chip size="small" color="success" variant="outlined" label={`Recibe ${cop(resT.entra)} · ${und(resT.uEntra)} und de ${resT.origenes.size} tienda(s)`} />}
+            {resT.prot > 0 && <Chip size="small" variant="outlined" label={`Blindado ${cop(resT.prot)}`} />}
+            <Box sx={{ flex: 1 }} />
+            <Tooltip title={resT.envia ? 'Matriz de sobre stock de esta tienda: sus referencias, a qué tienda va cada una (o al CEDI) y la hoja de guías' : 'Esta tienda no envía nada en esta corrida'}>
+              <span><Button size="small" variant="contained" startIcon={<Download />} disabled={!resT.envia}
+                onClick={() => bajar(`/siri/corridas/${cid}/matriz/${encodeURIComponent(tienda)}`, `Sobre_Stock_${tienda}_SIRI${cid}.xlsx`).catch(e => setMsg('Error: ' + e.message))}>Excel de {tienda}</Button></span>
+            </Tooltip>
+          </>}
+          {!tienda && <Typography variant="caption" color="text.secondary">Elige una tienda para ver solo lo que envía y recibe, y descargar su Excel para una solicitud puntual.</Typography>}
+        </Paper>
+        {tienda && <Typography variant="caption" color="text.secondary">Los indicadores de abajo son de toda la corrida; el mapa y las tablas, solo de {tienda}.</Typography>}
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 1 }}>
           <Kpi titulo="Sobrestock bruto (sobre TOG)" valor={cop(k.costo_bruto_sobrestock_cop)} detalle={`${und(k.unidades_brutas_sobrestock)} und`} />
           <Kpi titulo="Gestionado (extraíble)" valor={cop(k.total_costo_gestionado_cop)} detalle={`${und(k.total_unidades_gestionadas)} und · colchón ${cop(k.costo_retenido_origen_cop)}`} />
@@ -293,13 +348,13 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
             slotProps={{ title: { variant: 'subtitle1', fontWeight: 700 }, subheader: { variant: 'caption' } }} sx={{ py: 1 }} />
           <CardContent sx={{ pt: 0 }}><MapaTiendas puntos={puntos} lineas={lineas} alto={480} /></CardContent>
         </Card>
-        <Typography sx={{ fontWeight: 700 }}>Rutas ({det.rutas.length})</Typography>
+        <Typography sx={{ fontWeight: 700 }}>Rutas ({rutasT.length}){tienda && ` de ${tienda}`}</Typography>
         <Box className="ag-theme-quartz" sx={{ height: 320 }}>
-          <Tabla rowData={det.rutas} columnDefs={colsRutas} memoria="siri_rutas" vacio="Ninguna ruta tienda → tienda superó el valor mínimo" />
+          <Tabla rowData={rutasT} columnDefs={colsRutas} memoria="siri_rutas" vacio="Ninguna ruta tienda → tienda superó el valor mínimo" />
         </Box>
         <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           <Typography sx={{ fontWeight: 700 }}>Detalle por referencia</Typography>
-          <Chip size="small" label={`Todos (${tras?.length ?? 0})`} color={!tipo ? 'primary' : 'default'} onClick={() => setTipo('')} />
+          <Chip size="small" label={`Todos (${trasT.length})`} color={!tipo ? 'primary' : 'default'} onClick={() => setTipo('')} />
           {Object.entries(TIPO).filter(([t]) => conteo[t]).map(([t, v]) =>
             <Chip key={t} size="small" label={`${v.txt} (${conteo[t]})`} onClick={() => setTipo(t)} variant={tipo === t ? 'filled' : 'outlined'}
               sx={{ borderColor: v.color, ...(tipo === t ? { bgcolor: v.color, color: '#fff' } : { color: v.color }) }} />)}
@@ -307,9 +362,9 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
         <Box className="ag-theme-quartz" sx={{ height: 460 }}>
           <Tabla rowData={vistaTras} columnDefs={colsTras} memoria="siri_traslados" cargando={tras == null} tooltipShowDelay={300} />
         </Box>
-        <Typography sx={{ fontWeight: 700 }}>Protegidos ({prot?.length ?? 0})</Typography>
+        <Typography sx={{ fontWeight: 700 }}>Protegidos ({protT.length})</Typography>
         <Box className="ag-theme-quartz" sx={{ height: 300 }}>
-          <Tabla rowData={prot ?? []} columnDefs={colsProt} memoria="siri_protegidos" cargando={prot == null} vacio="Nada quedó blindado en esta corrida" />
+          <Tabla rowData={protT} columnDefs={colsProt} memoria="siri_protegidos" cargando={prot == null} vacio="Nada quedó blindado en esta corrida" />
         </Box>
       </>}
     </Stack>)

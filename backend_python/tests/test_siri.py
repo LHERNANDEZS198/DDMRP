@@ -57,10 +57,20 @@ def test_consolidado():
 def test_matrices_por_tienda():
     z = zipfile.ZipFile(io.BytesIO(siri_excel.matrices_zip(CORRIDA, TRAS)))
     assert sorted(z.namelist()) == ["Sobre_Stock_A01.xlsx", "Sobre_Stock_D01.xlsx"]
-    ws = load_workbook(io.BytesIO(z.read("Sobre_Stock_A01.xlsx")))["A01"]
-    enc = [c.value for c in ws[4]]
-    assert enc[0] == "ciudad origen" and enc[12] == "Costo prom. unit. (ins)"
-    assert enc[13].startswith("B01") and enc[14].startswith("C01") and enc[15] == "PT001"     # destinos por valor, el CEDI al final
-    assert enc[-2:] == ["Total distribuido", "Dif"]
-    fila_100 = [c.value for c in ws[5]]
-    assert fila_100[3] == "100" and fila_100[13] == 40 and fila_100[14] == 20 and fila_100[15] == 8
+    wb = load_workbook(io.BytesIO(z.read("Sobre_Stock_A01.xlsx")))
+    assert wb.sheetnames == ["Sobre Stock", "Guias_Tienda_a_Tienda"]
+    ws = wb["Sobre Stock"]
+    assert ws["A1"].value.startswith("LABORATORIOS FUNAT — COSTO TOTAL POR DESTINO") and "15%" in ws["A2"].value
+    enc = [c.value for c in ws[3]]                                     # formato original: encabezados en la fila 3
+    assert enc[:13] == ["ciudad origen", "Cod tienda", "Nombre tienda", "Referencia", "Desc. item", "Lab", "ADU", "TOG AJUSTADO.", "Inv. Actual tiendas",
+                        "Und en exceso bruto", "Retenido (15% TOG)", "Suma de Und a enviar", "Costo prom. unit. (ins)"]
+    assert enc[13:] == ["B01", "C01", "PT001", "Total distribuido", "Dif"]  # destinos por costo, el CEDI al final
+    assert [c.value for c in ws[2]][13:16] == [45, 20, 8]               # fila 2: unidades por destino
+    assert ws.cell(1, 14).value == 45000                                 # fila 1: costo por destino (B01: 45 und x $1.000)
+    f = [c.value for c in ws[4]]
+    assert f[3] == "100" and f[13:16] == [40, 20, 8] and f[16] == 68 and f[17] == 0   # 68 extraibles, todo con destino
+    g = list(wb["Guias_Tienda_a_Tienda"].values)
+    assert g[3][0] == "Tipo_Destino" and len(g) == 4 + 3                 # 3 envios tienda -> tienda
+    # D01 solo tiene «sin destino»: queda en Dif
+    d = load_workbook(io.BytesIO(z.read("Sobre_Stock_D01.xlsx")))["Sobre Stock"]
+    assert [c.value for c in d[4]][-1] == 68

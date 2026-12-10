@@ -163,8 +163,14 @@ def opciones(empresa: str, user=Depends(requiere("ver_siri", "correr_siri"))):
     e = _emp(empresa, user)
     with pg.connect() as c:
         ej = c.execute(text(f"SELECT id, fecha_calculo, fin FROM ddmrp.ejecucion_motor WHERE id = {ULTIMA_EMP}"), {"e": e}).mappings().first()
-        labs = [r[0] for r in c.execute(text("SELECT DISTINCT categoria FROM ddmrp.maestro_item WHERE empresa = :e AND COALESCE(categoria, '') <> '' ORDER BY 1"), {"e": e}).all()]
-        zonas = [r[0] for r in c.execute(text("SELECT DISTINCT zona_comercial FROM ddmrp.abast_bitacora WHERE empresa = :e AND COALESCE(zona_comercial, '') <> '' ORDER BY 1"), {"e": e}).all()]
+        # filtros con su descripcion: laboratorio = codigo + nombre (maestro de laboratorios); zona = codigo + las ciudades de sus tiendas (no hay maestro de nombres de zona)
+        labs = [dict(r) for r in c.execute(text(
+            "SELECT DISTINCT mi.categoria AS codigo, lb.nombre FROM ddmrp.maestro_item mi "
+            "LEFT JOIN ddmrp.laboratorio lb ON lb.empresa = mi.empresa AND lb.codigo = mi.categoria "
+            "WHERE mi.empresa = :e AND COALESCE(mi.categoria, '') <> '' ORDER BY 1"), {"e": e}).mappings()]
+        zonas = [dict(r) for r in c.execute(text(
+            "SELECT zona_comercial AS codigo, string_agg(DISTINCT initcap(ciudad), ', ' ORDER BY initcap(ciudad)) AS nombre, count(*) AS tiendas "
+            "FROM ddmrp.abast_bitacora WHERE empresa = :e AND COALESCE(zona_comercial, '') <> '' AND COALESCE(activa, 1) = 1 GROUP BY 1 ORDER BY 1"), {"e": e}).mappings()]
         tiendas = [dict(r) for r in c.execute(text(
             "SELECT b.bodega_id, b.descripcion, b.ciudad, b.zona_comercial, b.lat::float8 lat, b.lng::float8 lng FROM ddmrp.abast_bitacora b "
             "WHERE b.empresa = :e AND COALESCE(b.activa, 1) = 1 AND NOT EXISTS (SELECT 1 FROM ddmrp.maestro_cedi m WHERE m.empresa = b.empresa AND m.bodega_id = b.bodega_id) ORDER BY 1"), {"e": e}).mappings()]
@@ -502,3 +508,17 @@ def matrices(cid: int, user=Depends(requiere("ver_siri", "correr_siri"))):
         r = _corrida(c, cid, user)
         data = matrices_zip(r, traslados_de(c, cid))
     return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="SIRI_matrices_{r["empresa"]}_{cid}.zip"'})
+
+
+@router.get("/corridas/{cid}/matriz/{bodega}")
+def matriz_tienda(cid: int, bodega: str, user=Depends(requiere("ver_siri", "correr_siri"))):
+    """Matriz de sobre stock de UNA tienda de origen (para solicitudes puntuales): sus referencias, a quien manda cada una y las guias."""
+    from ..siri_excel import matriz_tienda as _matriz
+    with pg.connect() as c:
+        r = _corrida(c, cid, user)
+        todos = traslados_de(c, cid)
+    ts = [t for t in todos if t["origen"] == bodega]
+    if not ts:
+        raise HTTPException(404, f"{bodega} no envía nada en la corrida {cid}")
+    return Response(_matriz(r, bodega, ts, todos), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="Sobre_Stock_{bodega}_SIRI{cid}.xlsx"'})
