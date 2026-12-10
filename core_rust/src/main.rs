@@ -1,6 +1,9 @@
 //! Binario: lee Postgres, calcula DDMRP en paralelo y escribe sugerencias_envio.
 //! Uso: ddmrp_core --ejecucion-id <id> [--fecha YYYY-MM-DD]
+//!      ddmrp_core --modo siri --corrida-id <id>   (SIRI: redistribucion de sobrestock tienda -> tienda, ver siri_db.rs)
 //! Entorno: DATABASE_URL=postgres://user:pass@host:5432/db
+mod siri_db;
+
 use anyhow::{bail, Context, Result};
 use ddmrp_core::{calcular_lote, Entrada, Factores, Parametros, Tramo};
 use postgres::{Client, NoTls, Row};
@@ -292,6 +295,12 @@ fn num(x: f64) -> f64 {
 
 fn main() -> Result<()> {
     let url = std::env::var("DATABASE_URL").context("falta DATABASE_URL")?;
+    if arg("--modo").as_deref() == Some("siri") {
+        let corrida: i64 = arg("--corrida-id").context("falta --corrida-id")?.parse()?;
+        let mut client = Client::connect(&url, NoTls)?;
+        println!("{}", siri_db::correr(&mut client, corrida)?);
+        return Ok(());
+    }
     let ejecucion_id: i64 = arg("--ejecucion-id").context("falta --ejecucion-id")?.parse()?;
     let fecha_arg = arg("--fecha");
     let empresa_arg = arg("--empresa").unwrap_or_default();   // una empresa por corrida; vacio = todas (compatibilidad)

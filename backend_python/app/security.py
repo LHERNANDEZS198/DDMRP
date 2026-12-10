@@ -95,6 +95,8 @@ PERMISOS = [
     ("ver_despacho", "Ver la matriz de despacho", "Despacho"),
     ("aprobar_despacho", "Aprobar / ajustar cantidades a despachar", "Despacho"),
     ("descargar_planos", "Descargar planos de Siesa", "Despacho"),
+    ("ver_siri", "Ver SIRI (redistribución de sobrestock entre tiendas): corridas, mapa y Excel", "Despacho"),
+    ("correr_siri", "Correr SIRI y editar sus reglas, tiendas excluidas y coordenadas", "Despacho"),
     # Compras: tres niveles independientes. Informes (solo consulta de los reportes), Maestros (ver y editar) y Necesidades (ver y operar). `ver_compras` queda como el nivel
     # de SOLO CONSULTA de necesidades y maestros (sin editar ni operar) para los perfiles que ya lo tenian: quitarlo les habria cerrado el acceso o dado de mas.
     ("ver_control_compras", "Ver los informes de compras (Control compras, Ventas por producto, Indicadores y Proveedor / PT)", "Compras"),

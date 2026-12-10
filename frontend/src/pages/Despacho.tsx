@@ -9,6 +9,8 @@ import Check from '@mui/icons-material/Check'
 import Download from '@mui/icons-material/Download'
 import Undo from '@mui/icons-material/Undo'
 import LocalShipping from '@mui/icons-material/LocalShipping'
+import SwapHoriz from '@mui/icons-material/SwapHoriz'
+import { Link as RouterLink } from 'react-router-dom'
 import ExpandMore from '@mui/icons-material/ExpandMore'
 import { api, descargar } from '../api'
 import Aviso from '../Aviso'
@@ -263,7 +265,10 @@ export default function Despacho() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 1.5, minHeight: 500 }}>
       <DespachosSiesa abierto={modalSiesa} onClose={() => setModalSiesa(false)} empresa={empresa} />
-      <Plegable id="despacho" titulo="corrida, acciones y filtros" resumen={<>
+      <Plegable id="despacho" titulo="corrida, acciones y filtros"
+        extra={puede('ver_siri', 'correr_siri') && <Tooltip title="SIRI: redistribución del sobrestock entre tiendas (propuesta en Excel; no toca esta matriz)">
+          <Button size="small" variant="outlined" color="secondary" component={RouterLink} to="/siri" startIcon={<SwapHoriz />} sx={{ fontWeight: 700 }}>SIRI</Button></Tooltip>}
+        resumen={<>
         <Chip label={`${Math.round(necesarioTot).toLocaleString('es-CO')} uds sugeridas`} size="small" />
         <Chip label={`${Math.round(tot.uds).toLocaleString('es-CO')} uds a enviar`} size="small" color="primary" />
         <Chip label={`Costo total ${cop(tot.valor)}`} size="small" color="primary" />

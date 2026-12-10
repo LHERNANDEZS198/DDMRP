@@ -1,4 +1,4 @@
-import { ReactElement, useEffect, useState } from 'react'
+import { ReactElement, Suspense, lazy, useEffect, useState } from 'react'
 import { Route, Routes, Navigate } from 'react-router-dom'
 import { Box, Button, CircularProgress, Typography } from '@mui/material'
 import { api, hasToken, logout } from './api'
@@ -9,6 +9,8 @@ import Control from './pages/Control'
 import Dashboard from './pages/Dashboard'
 import Config from './pages/Config'
 import Despacho from './pages/Despacho'
+// SIRI va en su propio paquete: Leaflet (el mapa) solo se descarga al abrir la pantalla
+const Siri = lazy(() => import('./pages/Siri'))
 import Auditoria from './pages/Auditoria'
 import Reglas from './pages/Reglas'
 import ReglasCompras from './pages/ReglasCompras'
@@ -41,6 +43,7 @@ export const PANTALLAS = [
   { to: '/clasificacion', req: ['ver_control'] },
   { to: '/dashboard', req: ['ver_alertas'] },
   { to: '/despacho', req: ['ver_despacho'] },
+  { to: '/siri', req: ['ver_siri', 'correr_siri'] },
   { to: '/auditoria', req: ['ver_auditoria'] },
   { to: '/motor', req: ['correr_motor'] },
   { to: '/reglas', req: ['editar_reglas', 'correr_motor'] },
@@ -99,6 +102,7 @@ export default function App() {
           <Route path="/lanzamientos" element={<Req to="/lanzamientos"><Lanzamientos /></Req>} />
           <Route path="/dashboard" element={<Req to="/dashboard"><Dashboard /></Req>} />
           <Route path="/despacho" element={<Req to="/despacho"><Despacho /></Req>} />
+          <Route path="/siri" element={<Req to="/siri"><Suspense fallback={<Box sx={{ p: 2 }}>Cargando SIRI…</Box>}><Siri /></Suspense></Req>} />
           <Route path="/auditoria" element={<Req to="/auditoria"><Auditoria /></Req>} />
           <Route path="/motor" element={<Req to="/motor"><Motor /></Req>} />
           <Route path="/reglas" element={<Req to="/reglas"><Reglas /></Req>} />

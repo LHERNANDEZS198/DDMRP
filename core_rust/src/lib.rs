@@ -9,6 +9,8 @@
 //!     Zonas: ZA, ZRB, ZRS, ZV; topes TOR, TOY, TOG; ajuste por cotas/promocion -> TOY y TOG ajustados.
 //!  3. Flujo neto = inventario + transito - demanda calificada; zona y cantidad sugerida
 //!     (esta ultima parte NO esta en el Excel: es una propuesta, ver `decidir`).
+pub mod siri;
+
 use rayon::prelude::*;
 use serde::Serialize;
 

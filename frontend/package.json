@@ -16,12 +16,14 @@
     "@tanstack/react-query": "^5.108.4",
     "ag-grid-community": "^32.3.0",
     "ag-grid-react": "^32.3.0",
+    "leaflet": "^1.9.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",
     "sweetalert2": "^11.26.25"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",

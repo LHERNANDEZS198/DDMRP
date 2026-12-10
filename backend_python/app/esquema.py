@@ -742,8 +742,56 @@ SENTENCIAS_REPORTES = [
        ON CONFLICT DO NOTHING""",
 ]
 
+# ---- SIRI: redistribucion de sobrestock tienda -> tienda (motor Rust --modo siri; API en routers/siri.py) ----
+SENTENCIAS_SIRI = [
+    # coordenadas y datos de la tienda que SIRI necesita: se sincronizan desde TIENDAS de reloj (admin_bodegas.php) y se pueden corregir aqui.
+    # coord_origen: 'reloj' (la sincronizacion la puede actualizar) o 'manual' (la fijo alguien en DDMRP: la sincronizacion no la pisa)
+    "ALTER TABLE ddmrp.abast_bitacora ADD COLUMN IF NOT EXISTS lat NUMERIC(10,7), ADD COLUMN IF NOT EXISTS lng NUMERIC(10,7)",
+    "ALTER TABLE ddmrp.abast_bitacora ADD COLUMN IF NOT EXISTS ciudad TEXT, ADD COLUMN IF NOT EXISTS zona_comercial TEXT",
+    "ALTER TABLE ddmrp.abast_bitacora ADD COLUMN IF NOT EXISTS es_virtual SMALLINT DEFAULT 0",
+    "ALTER TABLE ddmrp.abast_bitacora ADD COLUMN IF NOT EXISTS coord_origen TEXT, ADD COLUMN IF NOT EXISTS coord_actualizado TIMESTAMPTZ",
+    # reglas SIRI por empresa (la pantalla trae los valores por defecto del codigo; aqui solo lo que se cambio)
+    "CREATE TABLE IF NOT EXISTS ddmrp.siri_config (empresa TEXT NOT NULL, clave TEXT NOT NULL, valor NUMERIC, valor_texto TEXT, actualizado_por TEXT, actualizado TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (empresa, clave))",
+    # tiendas que no participan: codigo exacto o prefijo con * (TC*, DM*), como origen y/o como destino
+    """CREATE TABLE IF NOT EXISTS ddmrp.siri_exclusion (empresa TEXT NOT NULL, bodega_id TEXT NOT NULL, como_origen SMALLINT DEFAULT 1, como_destino SMALLINT DEFAULT 1,
+         motivo TEXT, PRIMARY KEY (empresa, bodega_id))""",
+    # fecha de la ultima entrada de cada referencia a cada tienda (Siesa t400): base del periodo de gracia de productos nuevos
+    "CREATE TABLE IF NOT EXISTS ddmrp.siri_fecha_entrada (empresa TEXT NOT NULL, bodega_id TEXT NOT NULL, producto_id TEXT NOT NULL, fecha DATE NOT NULL, PRIMARY KEY (empresa, bodega_id, producto_id))",
+    """CREATE TABLE IF NOT EXISTS ddmrp.siri_corrida (
+         id BIGSERIAL PRIMARY KEY, empresa TEXT NOT NULL, ejecucion_id BIGINT NOT NULL, fecha_corte DATE NOT NULL DEFAULT current_date,
+         inicio TIMESTAMPTZ NOT NULL DEFAULT now(), fin TIMESTAMPTZ, estado TEXT NOT NULL DEFAULT 'corriendo', usuario TEXT,
+         parametros JSONB NOT NULL DEFAULT '{}'::jsonb, kpis JSONB, mensaje TEXT)""",
+    "CREATE INDEX IF NOT EXISTS idx_siri_corrida_emp ON ddmrp.siri_corrida (empresa, id DESC)",
+    """CREATE TABLE IF NOT EXISTS ddmrp.siri_traslado (
+         corrida_id BIGINT NOT NULL REFERENCES ddmrp.siri_corrida(id) ON DELETE CASCADE,
+         tipo TEXT NOT NULL,                 -- TIENDA_TIENDA | CONSOLIDADO | PRORRATEO | CEDI | SIN_DESTINO
+         origen TEXT NOT NULL, destino TEXT, producto_id TEXT NOT NULL, unidades INT NOT NULL,
+         costo_unitario NUMERIC(16,4), distancia_km NUMERIC(10,3), valor_ruta NUMERIC(18,2), viable_flete BOOLEAN,
+         inv_origen NUMERIC(14,3), transito_origen NUMERIC(14,3), tog_origen NUMERIC(14,3), adu_origen NUMERIC(14,3),
+         exceso_bruto_origen INT, retenido_origen INT, extraible_origen INT,
+         inv_destino NUMERIC(14,3), transito_destino NUMERIC(14,3), tog_destino NUMERIC(14,3), adu_destino NUMERIC(14,3),
+         venta_mes_destino NUMERIC(14,3), tope_destino INT, regla TEXT)""",
+    "CREATE INDEX IF NOT EXISTS idx_siri_traslado ON ddmrp.siri_traslado (corrida_id, origen)",
+    """CREATE TABLE IF NOT EXISTS ddmrp.siri_protegido (
+         corrida_id BIGINT NOT NULL REFERENCES ddmrp.siri_corrida(id) ON DELETE CASCADE,
+         bodega_id TEXT NOT NULL, producto_id TEXT NOT NULL, motivo TEXT NOT NULL, unidades INT NOT NULL,
+         inventario NUMERIC(14,3), tog NUMERIC(14,3), adu NUMERIC(14,3), venta_mes NUMERIC(14,3), meses_antiguedad NUMERIC(8,2), costo_unitario NUMERIC(16,4))""",
+    "CREATE INDEX IF NOT EXISTS idx_siri_protegido ON ddmrp.siri_protegido (corrida_id)",
+    # exclusiones iniciales (una sola vez: si las borras no vuelven): tienda confianza, domicilios y Melonn
+    """DO $$ BEGIN
+         IF NOT EXISTS (SELECT 1 FROM ddmrp.migracion_marca WHERE clave = 'siri_exclusion_inicial') THEN
+           INSERT INTO ddmrp.siri_exclusion (empresa, bodega_id, como_origen, como_destino, motivo)
+             SELECT e, b, 1, 1, m FROM (VALUES ('05'), ('21')) AS emp(e)
+             CROSS JOIN (VALUES ('TC*', 'Tienda confianza'), ('DM*', 'Domicilios'), ('MBG01', 'Melonn'), ('MBQ01', 'Melonn'), ('MCA01', 'Melonn'), ('MMD01', 'Melonn')) AS x(b, m)
+           ON CONFLICT DO NOTHING;
+           INSERT INTO ddmrp.migracion_marca (clave) VALUES ('siri_exclusion_inicial') ON CONFLICT DO NOTHING;
+         END IF;
+       END $$""",
+]
+
+
 def esquema_cedi() -> None:
-    for s in SENTENCIAS_CEDI + SENTENCIAS_BITACORA + SENTENCIAS_COMPRAS + SENTENCIAS_APERTURA + SENTENCIAS_REPORTES:
+    for s in SENTENCIAS_CEDI + SENTENCIAS_BITACORA + SENTENCIAS_COMPRAS + SENTENCIAS_APERTURA + SENTENCIAS_REPORTES + SENTENCIAS_SIRI:
         try:
             with pg.begin() as c:
                 c.execute(text(s))
