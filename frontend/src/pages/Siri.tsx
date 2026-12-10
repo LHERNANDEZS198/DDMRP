@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Autocomplete, Box, Button, Card, CardContent, CardHeader, Chip, FormControlLabel, MenuItem, Paper, Stack, Switch, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material'
+import { Alert, Autocomplete, Box, Button, Card, CardContent, CardHeader, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, MenuItem, Paper, Stack, Switch, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material'
 import type { ColDef } from 'ag-grid-community'
 import Download from '@mui/icons-material/Download'
 import PlayArrow from '@mui/icons-material/PlayArrow'
 import Sync from '@mui/icons-material/Sync'
 import ArrowBack from '@mui/icons-material/ArrowBack'
+import HelpOutline from '@mui/icons-material/HelpOutline'
 import { api, bajar, conProgreso } from '../api'
 import Aviso from '../Aviso'
 import Tabla from '../Tabla'
@@ -41,6 +42,7 @@ export default function Siri() {
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
         <Button component={RouterLink} to="/despacho" size="small" startIcon={<ArrowBack />} sx={{ textTransform: 'none' }}>Matriz de despacho</Button>
         <Typography variant="h6" sx={{ fontWeight: 700 }}>SIRI · Redistribución de sobrestock entre tiendas</Typography>
+        <ComoFunciona />
       </Stack>
       <BarraEmpresaReglas {...er} />
       <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
@@ -52,6 +54,69 @@ export default function Siri() {
       {tab === 3 && <Exclusiones emp={emp} editar={correrOk} setMsg={setMsg} />}
       <Aviso msg={msg} onClose={() => setMsg('')} />
     </Box>)
+}
+
+// ------------------------------------------------------------------------------------------------ ayuda
+function ComoFunciona() {
+  const [abierto, setAbierto] = useState(false)
+  const [vista, setVista] = useState(0)
+  const T = ({ children }: { children: React.ReactNode }) => <Typography sx={{ fontWeight: 700, mt: 1.5, mb: 0.5 }}>{children}</Typography>
+  return (<>
+    <Tooltip title="¿Cómo funciona y cómo se usa SIRI?"><IconButton size="small" color="primary" aria-label="Cómo funciona SIRI" onClick={() => setAbierto(true)}><HelpOutline /></IconButton></Tooltip>
+    <Dialog open={abierto} onClose={() => setAbierto(false)} maxWidth="md" fullWidth scroll="paper">
+      <DialogTitle sx={{ fontWeight: 700, pb: 0 }}>SIRI · ayuda</DialogTitle>
+      <Tabs value={vista} onChange={(_, v) => setVista(v)} sx={{ px: 2 }}><Tab label="Cómo usarlo" /><Tab label="Cómo funciona" /></Tabs>
+      <DialogContent dividers sx={{ '& li': { mb: 0.5 }, '& ol, & ul': { pl: 2.5, my: 0 }, fontSize: 14 }}>
+        {vista === 0 ? <>
+        <T>Antes de la primera corrida (una vez por empresa)</T>
+        <Typography component="ol" variant="body2">
+          <li><b>Coordenadas:</b> en la pestaña Coordenadas, pulsa <b>Sincronizar coordenadas de reloj</b>. Revisa el aviso naranja de tiendas sin coordenadas: elige la tienda en la tabla, haz clic en el mapa donde queda y <b>Guardar pin</b>. Una tienda sin coordenadas no envía ni recibe tienda a tienda.</li>
+          <li><b>Reglas SIRI:</b> revisa el colchón (15 %), el valor mínimo de la ruta ($350.000), la venta mínima del destino y qué hacer con lo que sobra (retorno al CEDI o solo reportar). Rigen desde la próxima corrida.</li>
+          <li><b>Tiendas excluidas:</b> confirma las que no deben participar (TC*, DM*, Melonn…). Puedes marcar que una tienda no envíe, no reciba o ambas.</li>
+        </Typography>
+        <T>Cada vez que quieras una propuesta</T>
+        <Typography component="ol" variant="body2">
+          <li>Verifica que el <b>motor</b> de la empresa haya corrido hoy: SIRI usa su última corrida buena (se ve arriba de «Nueva corrida»).</li>
+          <li>En <b>Resultado › Nueva corrida</b>, si quieres acotar: solo ciertos laboratorios, referencias o zonas, o tiendas que esta vez no envían / no reciben. Sin filtros revisa toda la empresa.</li>
+          <li>Pulsa <b>Correr SIRI</b> (tarda unos segundos; no se puede mientras corre el motor o el ETL).</li>
+          <li>Lee los <b>avisos</b> (tiendas sin coordenadas, referencias sin costo, periodo de gracia inactivo) y los <b>indicadores</b>: cuánto se redistribuye entre tiendas frente a cuánto vuelve al CEDI o queda sin destino.</li>
+          <li>Revisa el <b>mapa</b> y la tabla de <b>Rutas</b>; en el <b>Detalle por referencia</b> filtra por tipo y mira la columna «Por qué» de cada línea. En <b>Protegidos</b> ves lo que no se tocó por promoción o por ser nuevo.</li>
+          <li>Descarga el <b>Excel consolidado</b> (para analizar y compartir) y la <b>Matriz por tienda (ZIP)</b>: un archivo por cada tienda que envía, con sus destinos en columnas y la hoja de guías.</li>
+          <li>Si algo no cuadra, ajusta reglas, coordenadas o exclusiones y vuelve a correr: cada corrida queda guardada con sus parámetros y la puedes volver a abrir en «Corrida SIRI».</li>
+        </Typography>
+        <T>Descontinuados</T>
+        <Typography variant="body2">Activa <b>Modo descontinuados</b>, elige los laboratorios o pega las referencias, y corre. Las tiendas se vacían de esos productos y se reparten entre las que los venden, sin colchón y sin tope de distancia.</Typography>
+        <Alert severity="info" sx={{ mt: 1.5, py: 0 }}>SIRI solo propone: no crea traslados en Siesa ni cambia la matriz de despacho. Los traslados se hacen con el Excel (más adelante irá por el BPM).</Alert>
+        </> : <>
+        <Typography variant="body2">SIRI toma el <b>sobrestock</b> de las tiendas y propone pasarlo a otras tiendas que sí lo venden; lo que nadie puede recibir se propone devolver al CEDI.
+          Es <b>a demanda e independiente</b>: no toca la matriz de despacho, el motor ni Siesa. Por ahora la salida es un Excel.</Typography>
+        <T>De dónde saca los datos</T>
+        <Typography variant="body2">De la <b>última corrida buena del motor DDMRP</b> de la empresa (inventario, tránsito, TOG ajustado y ADU por tienda y referencia), más las ventas por mes,
+          el costo, las promociones, la fecha de última entrada de Siesa (t400) y las coordenadas de cada tienda (sincronizadas desde reloj).</Typography>
+        <T>Cómo calcula</T>
+        <Typography component="ol" variant="body2">
+          <li><b>Exceso:</b> lo que una tienda tiene por encima de su TOG. Se queda con un colchón (15 % del TOG por defecto) y el resto es lo que puede enviar, nunca más que su inventario físico.</li>
+          <li><b>Protecciones:</b> no salen las referencias en <b>promoción</b> ni los <b>productos nuevos</b> en la tienda (entraron en los últimos 3 meses y la tienda no los vendía antes).</li>
+          <li><b>Quién recibe:</b> tiendas activas que <b>venden</b> la referencia (mínimo 1 und/mes) y están por debajo de su tope: TOG (o ADU si es mayor) + 15 %. Cuenta inventario + tránsito, para no mandarle a quien ya tiene producto en camino.</li>
+          <li><b>Rutas:</b> una ruta tienda → tienda solo se abre si lo que lleva vale más de <b>$350.000</b>. Prioriza destinos locales (&lt; 35 km), luego regionales (hasta 180 km) y luego nacionales. Con la ruta abierta, le suma referencias pequeñas aunque solas no alcancen ese valor (consolidado).</li>
+          <li><b>Lo que sobra:</b> se propone devolver al CEDI o se reporta como «sin destino», según la regla.</li>
+        </Typography>
+        <T>Modo descontinuados</T>
+        <Typography variant="body2">Eliges laboratorios o referencias. La tienda se vacía sin colchón, se reparte entre las que más venden, se flexibiliza el valor mínimo de la ruta y no hay límite de distancia.</Typography>
+        <T>Quedan fuera</T>
+        <Typography variant="body2">CEDIs, tiendas inactivas, virtuales, sin coordenadas y las de «Tiendas excluidas» (TC*, DM*, Melonn y las que agregues).</Typography>
+        <T>Lo que entrega</T>
+        <Typography component="ul" variant="body2">
+          <li>Indicadores en pesos (gestionado, redistribuido, retorno al CEDI, sin destino, blindado) y el mapa de rutas con su detalle.</li>
+          <li><b>Excel consolidado</b>: rutas, traslados, protegidos y tablas por tienda y por zona.</li>
+          <li><b>ZIP</b> con la matriz de sobre stock de cada tienda que envía.</li>
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>Los valores (15 %, $350.000, 35/180 km, 3 meses…) son los de por defecto: cada empresa los cambia en la pestaña <b>Reglas SIRI</b>.</Typography>
+        </>}
+      </DialogContent>
+      <DialogActions><Button onClick={() => setAbierto(false)}>Entendido</Button></DialogActions>
+    </Dialog>
+  </>)
 }
 
 // ------------------------------------------------------------------------------------------------ resultado
