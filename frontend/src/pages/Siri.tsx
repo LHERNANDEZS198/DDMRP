@@ -7,6 +7,7 @@ import PlayArrow from '@mui/icons-material/PlayArrow'
 import Sync from '@mui/icons-material/Sync'
 import ArrowBack from '@mui/icons-material/ArrowBack'
 import HelpOutline from '@mui/icons-material/HelpOutline'
+import Close from '@mui/icons-material/Close'
 import { api, bajar, conProgreso } from '../api'
 import Aviso from '../Aviso'
 import Tabla from '../Tabla'
@@ -15,6 +16,7 @@ import { useYo } from '../Yo'
 import { NOMBRE_EMPRESA } from '../Empresa'
 import { BarraEmpresaReglas, useEmpresaReglas } from '../SelectorEmpresaReglas'
 import { useDocumentTitle } from '../hooks'
+import { SkuPicker } from '../reportes/comun'
 import { confirmar, esc } from '../alertas'
 
 /** SIRI — redistribución de sobrestock entre tiendas. A demanda: lee la última corrida del motor de la empresa y propone traslados
@@ -85,7 +87,7 @@ function ComoFunciona() {
           <li>Si algo no cuadra, ajusta reglas, coordenadas o exclusiones y vuelve a correr: cada corrida queda guardada con sus parámetros y la puedes volver a abrir en «Corrida SIRI».</li>
         </Typography>
         <T>Descontinuados</T>
-        <Typography variant="body2">Activa <b>Modo descontinuados</b>, elige los laboratorios o pega las referencias, y corre. Las tiendas se vacían de esos productos y se reparten entre las que los venden, sin colchón y sin tope de distancia.</Typography>
+        <Typography variant="body2">Activa <b>Modo descontinuados</b>, elige los laboratorios o busca y agrega las referencias (también puedes pegar varios códigos), y corre. Las tiendas se vacían de esos productos y se reparten entre las que los venden, sin colchón y sin tope de distancia.</Typography>
         <Alert severity="info" sx={{ mt: 1.5, py: 0 }}>SIRI solo propone: no crea traslados en Siesa ni cambia la matriz de despacho. Los traslados se hacen con el Excel (más adelante irá por el BPM).</Alert>
         </> : <>
         <Typography variant="body2">SIRI toma el <b>sobrestock</b> de las tiendas y propone pasarlo a otras tiendas que sí lo venden; lo que nadie puede recibir se propone devolver al CEDI.
@@ -142,7 +144,7 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
   // parametros de la corrida
   const [desc, setDesc] = useState(false)
   const [labs, setLabs] = useState<string[]>([])
-  const [refs, setRefs] = useState('')
+  const [refs, setRefs] = useState<string[]>([])
   const [zonas, setZonas] = useState<string[]>([])
   const [exO, setExO] = useState<string[]>([])
   const [exD, setExD] = useState<string[]>([])
@@ -164,7 +166,7 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
   }, [cid])
 
   const correr = async () => {
-    const lista = refs.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean)
+    const lista = refs
     if (desc && !labs.length && !lista.length) { setMsg('En modo descontinuados elige los laboratorios o pega las referencias que se descontinúan.'); return }
     if (desc && !(await confirmar('Correr en modo descontinuados', `Las tiendas se vacían de ${labs.length ? 'los laboratorios ' + labs.join(', ') : ''}${labs.length && lista.length ? ' y de ' : ''}${lista.length ? lista.length + ' referencia(s)' : ''}: se reparte todo lo que pase del TOG entre las tiendas que lo venden, sin colchón en origen. Es solo una propuesta en Excel, no mueve nada.`, { si: 'Sí, correr' }))) return
     setCorriendo(true); setMsg('Corriendo SIRI…')
@@ -279,7 +281,7 @@ function Resultado({ emp, correrOk, setMsg }: { emp: string; correrOk: boolean; 
           <FormControlLabel control={<Switch checked={desc} onChange={e => setDesc(e.target.checked)} color="secondary" />} label="Modo descontinuados" />
           <Autocomplete multiple size="small" options={labCods} getOptionLabel={etq.lab} value={labs} onChange={(_, v) => setLabs(v)} sx={{ minWidth: 240, flex: 1 }}
             renderInput={p => <TextField {...p} label={desc ? 'Laboratorios descontinuados' : 'Solo estos laboratorios'} />} />
-          <TextField size="small" label={desc ? 'Referencias descontinuadas' : 'Solo estas referencias'} placeholder="pega códigos separados por coma o espacio" value={refs} onChange={e => setRefs(e.target.value)} sx={{ minWidth: 240, flex: 1 }} />
+          <SkuPicker label={desc ? 'Referencias descontinuadas' : 'Solo estas referencias'} ruta="/siri/items" empresaFija={emp} valor={refs} onChange={setRefs} sx={{ minWidth: 240, flex: 1 }} />
         </Stack>
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
           <Autocomplete multiple size="small" options={zonaCods} getOptionLabel={etq.zona} value={zonas} onChange={(_, v) => setZonas(v)} sx={{ minWidth: 200, flex: 1 }}
@@ -417,6 +419,8 @@ function Coordenadas({ emp, editar, setMsg }: { emp: string; editar: boolean; se
   const [filas, setFilas] = useState<any[] | null>(null)
   const [sel, setSel] = useState<any>(null)
   const [nueva, setNueva] = useState<[number, number] | null>(null)
+  const [buscar, setBuscar] = useState('')
+  const [estado, setEstado] = useState('todas')
   const cargar = () => api('/siri/coordenadas?empresa=' + emp).then(setFilas).catch(e => setMsg('Error: ' + e.message))
   useEffect(() => { setFilas(null); setSel(null); setNueva(null); cargar() }, [emp])
   const sincronizar = async () => {
@@ -434,14 +438,28 @@ function Coordenadas({ emp, editar, setMsg }: { emp: string; editar: boolean; se
       setNueva(null); cargar()
     } catch (e: any) { setMsg('Error: ' + e.message) }
   }
+  // buscador (código, nombre, ciudad o zona; varias palabras deben aparecer todas) + filtro por estado; filtra tabla y mapa
+  const vistas = useMemo(() => {
+    const pal = buscar.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean)
+    return (filas ?? []).filter(f => {
+      if (estado === 'sin' && !(f.lat == null && f.activa && !f.es_cedi)) return false
+      if (estado === 'manual' && f.coord_origen !== 'manual') return false
+      if (estado === 'reloj' && f.coord_origen !== 'reloj') return false
+      if (estado === 'activas' && !f.activa) return false
+      if (estado === 'inactivas' && f.activa) return false
+      if (!pal.length) return true
+      const h = `${f.bodega_id} ${f.descripcion ?? ''} ${f.ciudad ?? ''} ${f.zona_comercial ?? ''}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      return pal.every(w => h.includes(w))
+    })
+  }, [filas, buscar, estado])
   const puntos: Punto[] = useMemo(() => {
-    const p: Punto[] = (filas ?? []).filter(f => f.lat != null && f.lng != null).map(f => ({
+    const p: Punto[] = vistas.filter(f => f.lat != null && f.lng != null).map(f => ({
       id: `${f.bodega_id} · ${f.descripcion ?? ''}`, lat: f.lat, lng: f.lng, radio: sel?.bodega_id === f.bodega_id ? 10 : 6,
       color: f.es_cedi ? '#1565c0' : !f.activa ? '#9e9e9e' : f.coord_origen === 'manual' ? '#ef6c00' : '#2e7d32', borde: sel?.bodega_id === f.bodega_id ? '#000' : undefined,
       popup: `<b>${esc(f.bodega_id)}</b> ${esc(f.descripcion ?? '')}<br>${esc(f.ciudad ?? '')} · ${esc(f.zona_comercial ?? '')}<br>${f.coord_origen === 'manual' ? 'Fijada a mano' : 'De reloj'}` }))
     if (nueva) p.push({ id: 'Nueva posición', lat: nueva[0], lng: nueva[1], color: '#000', radio: 8 })
     return p
-  }, [filas, sel, nueva])
+  }, [vistas, sel, nueva])
   const sinCoord = (filas ?? []).filter(f => f.lat == null && f.activa && !f.es_cedi).length
   const cols: ColDef[] = [
     { field: 'bodega_id', headerName: 'Tienda', width: 90, pinned: 'left' }, { field: 'descripcion', headerName: 'Nombre', width: 170 },
@@ -456,11 +474,20 @@ function Coordenadas({ emp, editar, setMsg }: { emp: string; editar: boolean; se
       <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
         <Button variant="contained" startIcon={<Sync />} disabled={!editar} onClick={sincronizar}>Sincronizar coordenadas de reloj</Button>
         <Typography variant="body2" color="text.secondary">Trae de TIENDAS (admin_bodegas) la coordenada, ciudad, zona y si es virtual, por código Siesa. Lo fijado aquí a mano queda «Manual» y no se pisa.</Typography>
-        {sinCoord > 0 && <Chip color="warning" label={`${sinCoord} tienda(s) activas sin coordenadas`} />}
+        {sinCoord > 0 && <Chip color="warning" label={`${sinCoord} tienda(s) activas sin coordenadas`} onClick={() => setEstado('sin')} />}
+      </Stack>
+      <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        <TextField size="small" label="Buscar tienda" placeholder="código, nombre, ciudad o zona" value={buscar} onChange={e => setBuscar(e.target.value)} sx={{ minWidth: 260, flex: '0 1 340px' }}
+          slotProps={{ input: { endAdornment: buscar ? <IconButton size="small" onClick={() => setBuscar('')}><Close fontSize="small" /></IconButton> : undefined } }} />
+        <TextField select size="small" label="Mostrar" value={estado} onChange={e => setEstado(e.target.value)} sx={{ width: 210 }}>
+          <MenuItem value="todas">Todas</MenuItem><MenuItem value="sin">Activas sin coordenadas</MenuItem><MenuItem value="manual">Fijadas a mano</MenuItem>
+          <MenuItem value="reloj">De reloj</MenuItem><MenuItem value="activas">Solo activas</MenuItem><MenuItem value="inactivas">Solo inactivas</MenuItem>
+        </TextField>
+        <Typography variant="body2" color="text.secondary">{vistas.length} de {(filas ?? []).length} tiendas</Typography>
       </Stack>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) minmax(0, 1fr)' }, gap: 1.5 }}>
         <Box className="ag-theme-quartz" sx={{ height: 520 }}>
-          <Tabla rowData={filas ?? []} cargando={filas == null} columnDefs={cols} memoria="siri_coord" rowSelection="single"
+          <Tabla rowData={vistas} cargando={filas == null} columnDefs={cols} memoria="siri_coord" rowSelection="single"
             onRowClicked={e => { setSel(e.data); setNueva(null) }} />
         </Box>
         <Stack spacing={1}>

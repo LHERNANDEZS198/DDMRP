@@ -1,6 +1,7 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Autocomplete, Box, Button, Chip, CircularProgress, IconButton, MenuItem, Paper, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material'
+import type { SxProps, Theme } from '@mui/material'
 import Refresh from '@mui/icons-material/Refresh'
 import Close from '@mui/icons-material/Close'
 import { api, seguirTarea } from '../api'
@@ -222,17 +223,18 @@ export function useFiltros(clave: string) {
  *  También acepta pegar varios códigos separados por coma, espacio o salto de línea. Filtra por igualdad: elegir 192970 no trae el 2192970. */
 const SUG0: { id: string; descripcion: string }[] = []
 
-function SkuPicker({ valor, onChange }: { valor: string[]; onChange: (v: string[]) => void }) {
+export function SkuPicker({ valor, onChange, label = 'SKU (uno o varios)', ruta = '/compras/reportes/skus', empresaFija, sx = { width: 260 } }:
+  { valor: string[]; onChange: (v: string[]) => void; label?: string; ruta?: string; empresaFija?: string; sx?: SxProps<Theme> }) {
   const { lista: empresa } = useEmpresa()
   const [texto, setTexto] = useState('')
   const nombres = useRef<Record<string, string>>({})
-  const t = useDebouncedValue(texto.trim(), 300), emp = empresa.join(',')
-  const { datos: r, cargando } = useConsulta<{ id: string; descripcion: string }[]>(['skus', t, emp], t.length >= 2 ? () => api(`/compras/reportes/skus?buscar=${encodeURIComponent(t)}${emp ? '&empresa=' + emp : ''}`).then((x: any[]) => { x.forEach(y => { nombres.current[y.id] = y.descripcion }); return x }) : null)
+  const t = useDebouncedValue(texto.trim(), 300), emp = empresaFija ?? empresa.join(',')
+  const { datos: r, cargando } = useConsulta<{ id: string; descripcion: string }[]>([ruta, t, emp], t.length >= 2 ? () => api(`${ruta}?buscar=${encodeURIComponent(t)}${emp ? '&empresa=' + emp : ''}`).then((x: any[]) => { x.forEach(y => { nombres.current[y.id] = y.descripcion }); return x }) : null)
   const sug = texto.trim().length >= 2 ? (r ?? SUG0) : SUG0
   const busca = texto.trim().length >= 2 && (cargando || texto.trim() !== t)
   const agregar = (ids: string[]) => { const nuevos = ids.map(x => x.trim()).filter(Boolean); if (nuevos.length) onChange(Array.from(new Set([...valor, ...nuevos]))) }
   return (
-    <Autocomplete multiple freeSolo size="small" limitTags={2} sx={{ width: 260 }} options={sug.map(s => s.id)} value={valor} inputValue={texto} loading={busca} disableCloseOnSelect filterOptions={x => x}
+    <Autocomplete multiple freeSolo size="small" limitTags={2} sx={sx} options={sug.map(s => s.id)} value={valor} inputValue={texto} loading={busca} disableCloseOnSelect filterOptions={x => x}
       getOptionLabel={(o: string) => o} noOptionsText="Escribe al menos 2 letras o dígitos"
       renderOption={(props, o: string) => <li {...props} key={o}><b>{o}</b>&nbsp;<span style={{ color: '#666', fontSize: 12 }}>{nombres.current[o] ?? ''}</span></li>}
       onInputChange={(_, v, motivo) => {
@@ -242,7 +244,7 @@ function SkuPicker({ valor, onChange }: { valor: string[]; onChange: (v: string[
         setTexto(v)
       }}
       onChange={(_, v) => { onChange((v as string[]).map(x => x.trim()).filter(Boolean)); setTexto('') }}
-      renderInput={p => <TextField {...p} label="SKU (uno o varios)" placeholder={valor.length ? '' : 'código o nombre'} />} />)
+      renderInput={p => <TextField {...p} label={label} placeholder={valor.length ? '' : 'código o nombre (o pega varios)'} />} />)
 }
 
 function Multi({ etiqueta, opciones, valor, onChange, ancho = 220 }: { etiqueta: string; opciones: Op[]; valor: string[]; onChange: (v: string[]) => void; ancho?: number }) {

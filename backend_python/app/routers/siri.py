@@ -179,6 +179,20 @@ def opciones(empresa: str, user=Depends(requiere("ver_siri", "correr_siri"))):
             "fechas_entrada": {"filas": fe[0], "max": fe[1]}}
 
 
+@router.get("/items")
+def buscar_items(empresa: str, buscar: str = "", user=Depends(requiere("ver_siri", "correr_siri"))):
+    """Sugerencias del selector de referencias de SIRI: por codigo o descripcion, codigo exacto y los que empiezan por el texto primero."""
+    e, b = _emp(empresa, user), (buscar or "").strip()
+    if len(b) < 2:
+        return []
+    with pg.connect() as c:
+        return [dict(r) for r in c.execute(text(
+            "SELECT producto_id AS id, min(descripcion) AS descripcion FROM ddmrp.maestro_item "
+            "WHERE empresa = :e AND (producto_id ILIKE :b OR descripcion ILIKE :b) "
+            "GROUP BY producto_id ORDER BY (producto_id = :ex) DESC, (producto_id ILIKE :pre) DESC, producto_id LIMIT 30"),
+            {"e": e, "b": f"%{b}%", "ex": b, "pre": f"{b}%"}).mappings()]
+
+
 # ---------------------------------------------------------------- tiendas excluidas
 class Exclusion(BaseModel):
     empresa: str
