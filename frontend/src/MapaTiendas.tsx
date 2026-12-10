@@ -21,8 +21,10 @@ export default function MapaTiendas({ puntos, lineas = [], alto = 460, onClick, 
   useEffect(() => {
     if (!div.current) return
     const m = L.map(div.current, { zoomControl: true, attributionControl: true }).fitBounds(COLOMBIA)
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '&copy; colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    // OSM bloquea (403 «Blocked») las teselas que llegan sin Referer, y la app manda Referrer-Policy: same-origin (seguridad.inc), que lo quita
+    // en todo pedido a otro dominio. Aqui se pide solo el origen (https://dominio, sin ruta ni datos), que es lo que exige su politica de uso.
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin', attribution: '&copy; colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(m)
     m.on('click', e => clic.current?.(e.latlng.lat, e.latlng.lng))
     capa.current = L.layerGroup().addTo(m)
