@@ -117,9 +117,9 @@ def exportar(bodegas: str | None = None, labs: str | None = None, q: str | None 
         nombres = {(e, b): n for e, b, n in c.execute(text("SELECT empresa, bodega_id, descripcion FROM ddmrp.maestro_bodega")).all()}
     for f in filas:
         f["bodega_nombre"] = nombres.get((f["empresa"], f["bodega_id"])) or ""
-        a = (f.get("rotacion") or 0) / 30      # ADU es mensual: la cobertura se da en días de venta
-        f["cob_dias"] = f["flujo_neto"] / a if a > 0 and f.get("flujo_neto") is not None else None
-        f["tog_dias"] = f["tog_aj"] / a if a > 0 and f.get("tog_aj") is not None else None
+        a = float(f.get("rotacion") or 0) / 30      # ADU es mensual: la cobertura se da en días de venta (float: flujo_neto y tog_aj llegan como Decimal)
+        f["cob_dias"] = float(f["flujo_neto"]) / a if a > 0 and f.get("flujo_neto") is not None else None
+        f["tog_dias"] = float(f["tog_aj"]) / a if a > 0 and f.get("tog_aj") is not None else None
     wb = excel.libro()
     excel.hoja(wb, f"Zona {d['zona'].lower()}", COLS_EXCEL, filas, fijar=5)
     t = d["totales"]
