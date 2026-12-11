@@ -177,9 +177,10 @@ def calcular_cedi(eid: int, fecha: date, empresa: str = "") -> dict:
 
 def _ejecutar_motor(fecha: date | None = None, empresa: str = "05") -> dict:
     fecha = fecha or date.today()
-    progreso.avance(f"Leyendo el inventario fresco del CEDI ({empresa})…")
+    progreso.empresa(empresa)
+    progreso.avance("Leyendo el inventario fresco del CEDI…")
     cedi = refrescar_cedi(empresa)
-    progreso.avance(f"Calculando buffers de la empresa {empresa} con el motor Rust (varios minutos con todas las tiendas)…")
+    progreso.avance("Calculando buffers con el motor Rust (varios minutos con todas las tiendas)…")
     with pg.begin() as c:
         eid = c.execute(text("INSERT INTO ddmrp.ejecucion_motor (fecha_calculo, empresa) VALUES (:f, :m) RETURNING id"),
                         {"f": fecha, "m": empresa}).scalar_one()
@@ -251,6 +252,7 @@ def _recalcular_compras(empresa: str = "05") -> dict:
     if not ej:
         raise RuntimeError(f"Aún no hay una corrida del motor de la empresa {empresa}: pídele a quien tenga el permiso que la corra una vez.")
     eid = ej[0]
+    progreso.empresa(empresa)
     progreso.avance("Leyendo el inventario fresco del CEDI…")
     cedi = refrescar_cedi(empresa)
     progreso.avance("Leyendo las órdenes de compra abiertas de Siesa…")

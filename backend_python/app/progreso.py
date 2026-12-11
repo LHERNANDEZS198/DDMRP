@@ -6,7 +6,8 @@ import contextvars, threading, time
 from contextlib import contextmanager
 
 _l = threading.Lock()
-_e: dict = {"tarea": None, "estado": "libre", "mensaje": "", "inicio": None, "fin": None}
+_e: dict = {"tarea": None, "estado": "libre", "mensaje": "", "inicio": None, "fin": None, "empresa": None}
+NOMBRES = {"05": "Funat", "21": "Stores"}      # como se llama cada empresa en el aviso azul
 _dentro: contextvars.ContextVar[bool] = contextvars.ContextVar("progreso_dentro", default=False)
 
 
@@ -27,10 +28,17 @@ def exigir_libre():
             raise Ocupado(_msg_ocupado())
 
 
+def empresa(codigo: str | None):
+    """Empresa que se esta procesando (05 Funat, 21 Stores): el aviso la antepone a cada mensaje. None = paso de todas las empresas."""
+    with _l:
+        if _e["estado"] == "corriendo":
+            _e["empresa"] = NOMBRES.get(codigo, codigo) if codigo else None
+
+
 def avance(mensaje: str):
     with _l:
         if _e["estado"] == "corriendo":
-            _e["mensaje"] = mensaje
+            _e["mensaje"] = f"[{_e['empresa']}] {mensaje}" if _e.get("empresa") else mensaje
 
 
 def estado() -> dict:
@@ -48,7 +56,7 @@ def tarea(nombre: str, final: str = "Listo"):
             raise Ocupado(_msg_ocupado())
         propia = not corriendo
         if propia:
-            _e.update(tarea=nombre, estado="corriendo", mensaje="Iniciando…", inicio=time.time(), fin=None)
+            _e.update(tarea=nombre, estado="corriendo", mensaje="Iniciando…", inicio=time.time(), fin=None, empresa=None)
     tok = _dentro.set(True)
     try:
         yield

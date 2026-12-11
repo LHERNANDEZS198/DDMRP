@@ -1118,6 +1118,7 @@ def _sincronizar_ventas(solo_emp: str | None = None) -> dict:
                 leidas: list[str] = []
                 tiendas_l: list[tuple] = []   # solo tiendas (sin CEDI): para avisar cuales no trajeron ninguna venta
                 for empresa, db in _bases(solo_emp):
+                    progreso.empresa(empresa)
                     bodegas = por_empresa.get(empresa, [])
                     cedis = cedis_por_empresa.get(empresa, []) if csql else []
                     if not db or not (bodegas or cedis):
@@ -1149,6 +1150,7 @@ def _sincronizar_ventas(solo_emp: str | None = None) -> dict:
                 # tiendas que se leyeron y no trajeron NI UNA venta: o no vendieron, o venden por factura y falta ponerlas en Maestros > Bodegas que venden por factura
                 sin = sorted(f"{e}/{b}" for e, b in set(tiendas_l) - con_ventas)
                 res["tiendas_sin_ventas"] = sin[:80]; res["n_tiendas_sin_ventas"] = len(sin)
+                progreso.empresa(None)
                 progreso.avance("Guardando las ventas en la base…")
                 cur.execute("DELETE FROM ddmrp.ventas_mensual v WHERE v.mes >= %s AND (v.empresa || '|' || v.bodega_id) = ANY(%s)",
                             (f"{desde:%Y%m}", [f"{e}|{b}" for e, b in leidas]))
@@ -1240,6 +1242,7 @@ def _correr_etl(origen: str = "manual", usuario: str | None = None, solo_emp: st
             if not traer_ventas:
                 log.info("ETL: las ventas por mes no se traen aqui (parametro etl_traer_ventas = 0); usa el boton 'Traer ventas'")
             for empresa, db in _bases(solo_emp):
+                progreso.empresa(empresa)
                 bodegas = por_empresa.get(empresa, [])
                 if not db or not bodegas:
                     continue
@@ -1307,6 +1310,7 @@ def _correr_etl(origen: str = "manual", usuario: str | None = None, solo_emp: st
             # Antes iba dentro del ciclo de bodegas: si una empresa no tenia bodegas en la bitacora (Stores) sus items no se leian, y el espejo de Funat
             # sacaba del maestro los items que solo existen en Stores; la purga de despues les borraba las ventas y el motor los veia con ADU 0.
             for empresa, db in _bases(solo_emp):
+                progreso.empresa(empresa)
                 if not db:
                     continue
                 progreso.avance(f"Leyendo items y criterios ({db})…")
@@ -1318,6 +1322,7 @@ def _correr_etl(origen: str = "manual", usuario: str | None = None, solo_emp: st
                     log.warning("Items de %s no se actualizaron: %s", db, e); res[f"items_error_{empresa}"] = str(e)[:200]
 
             if settings.siesa_db and settings.siesa_cedi_bodega:
+                progreso.empresa(None)
                 progreso.avance(f"Leyendo el inventario del CEDI ({settings.siesa_cedi_bodega})…")
                 try:
                     res["cedi"] = _cedi_de_siesa(cur, solo_emp)

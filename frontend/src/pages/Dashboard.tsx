@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import Tabla from '../Tabla'
 import Calculando from '../Calculando'
 import { ColDef } from 'ag-grid-community'
-import { Autocomplete, Box, Card, CardActionArea, Chip, MenuItem, Paper, TextField, Typography } from '@mui/material'
-import { api } from '../api'
+import { Autocomplete, Box, Button, Card, CardActionArea, Chip, MenuItem, Paper, TextField, Typography } from '@mui/material'
+import { api, bajar } from '../api'
 import { bodegasDeEmpresa, colsCobertura, tiendasDeEmpresa } from '../filtros'
 import { ayudar } from '../ayuda'
 import { useEmpresa } from '../Empresa'
@@ -63,6 +63,8 @@ export default function Dashboard() {
   const { datos: dd, cargando } = useConsulta(['dashboard', qs, zona], () => Promise.all([api<ResZona[]>('/alertas/resumen?' + qs), api<ListaZona>('/alertas/zona-roja?' + qs + (qs ? '&' : '') + 'zona=' + zona)]))
   const res = dd?.[0] ?? RES0; const d = dd?.[1] ?? LISTA0
   const hayFiltro = !!qs
+  const [bajando, setBajando] = useState(false); const [errExcel, setErrExcel] = useState('')
+  const excel = async () => { setBajando(true); setErrExcel(''); try { await bajar(`/alertas/excel?${qs}${qs ? '&' : ''}zona=${zona}`, `alertas_${zona.toLowerCase()}.xlsx`) } catch (e: any) { setErrExcel(e.message) } finally { setBajando(false) } }
   const pie = useMemo(() => d.totales ? [{ descripcion: `TOTAL · ${d.total.toLocaleString('es-CO')} combinaciones${d.total > d.filas.length ? ' (toda la lista, no solo las filas visibles)' : ''}`, ...d.totales }] : [], [d])
   const total = res.reduce((a, r) => a + r.n, 0) || 1
   const nl = (c: string) => opc.laboratorios.find((l: any) => l.codigo === c)?.nombre
@@ -112,6 +114,9 @@ export default function Dashboard() {
         <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Productos en zona {zona.toLowerCase()}</Typography>
         <Chip size="small" color={d.total > d.filas.length ? 'warning' : 'default'}
           label={d.total > d.filas.length ? `Mostrando ${d.filas.length.toLocaleString('es-CO')} de ${d.total.toLocaleString('es-CO')}: filtra para ver el resto` : `${d.total.toLocaleString('es-CO')} combinaciones`} />
+        <Box sx={{ flex: 1 }} />
+        {errExcel && <Typography variant="caption" color="error">{errExcel}</Typography>}
+        <Button size="small" variant="outlined" disabled={bajando || !d.total} onClick={excel} title="Baja la lista de esta zona completa y con los filtros de arriba">{bajando ? 'Generando…' : 'Descargar Excel'}</Button>
       </Box>
       <Box className="ag-theme-quartz" sx={{ flex: 1, minHeight: 300 }}>
         <Tabla cargando={cargando} vacio={`Sin productos en zona ${zona.toLowerCase()} con estos filtros`} rowData={d.filas} pinnedBottomRowData={pie} getRowStyle={p => p.node.rowPinned ? { fontWeight: 700, background: '#eef3e2' } : undefined} columnDefs={ayudar(cols)} rowBuffer={20} animateRows={false} tooltipShowDelay={300} defaultColDef={{ resizable: true, sortable: true }} />

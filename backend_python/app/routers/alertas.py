@@ -1,8 +1,11 @@
 """Alertas: resumen por zona y lista de zona roja de la ultima corrida. Mismos filtros que Control DDMRP (empresa, tienda, laboratorio,
 criterio de items, item), resueltos en el servidor y siempre limitados a lo que el usuario puede leer."""
 import time
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from sqlalchemy import text
+from .. import excel
 from ..db import pg
 from ..security import usuario_actual, requiere
 from ..modo import fijar_modo
@@ -90,3 +93,41 @@ def zona_roja(bodegas: str | None = None, labs: str | None = None, q: str | None
             for f in filas:
                 f["cedi_despues"] = None if f["stock_cedi"] is None else f["stock_cedi"] - tot.get((f["empresa"], f["producto_id"]), 0.0)
     return {"total": total, "filas": filas, "zona": zona, "totales": totales}
+
+
+COLS_EXCEL = [{"t": "Empresa", "k": "empresa", "w": 9}, {"t": "Bodega", "k": "bodega_id", "w": 10}, {"t": "Nombre tienda", "k": "bodega_nombre", "w": 28},
+              {"t": "Producto", "k": "producto_id", "w": 11}, {"t": "Descripción", "k": "descripcion", "w": 44},
+              {"t": "Inventario", "k": "inventario", "f": "int"}, {"t": "Tránsito", "k": "en_transito", "f": "int"}, {"t": "Flujo neto", "k": "flujo_neto", "f": "int"},
+              {"t": "TOR", "k": "tor", "f": "int"}, {"t": "TOG aj.", "k": "tog_aj", "f": "int"},
+              {"t": "Sobran (u.)", "k": "sobran", "f": "int"}, {"t": "Faltan (u.)", "k": "faltan", "f": "int"},
+              {"t": "Rotación (uds/mes)", "k": "rotacion", "f": "dec2"}, {"t": "Cobertura (días)", "k": "cob_dias", "f": "dec1"}, {"t": "TOG (días)", "k": "tog_dias", "f": "dec1"},
+              {"t": "% buffer", "k": "pct_buffer", "f": "dec1"}, {"t": "Sugerido", "k": "cantidad_sugerida", "f": "int"},
+              {"t": "CEDI antes", "k": "stock_cedi", "f": "int"}, {"t": "CEDI después", "k": "cedi_despues", "f": "int"},
+              {"t": "Costo unitario $", "k": "costo", "f": "cop"}, {"t": "Sobra a costo $", "k": "sobran_costo", "f": "cop"}, {"t": "Falta a costo $", "k": "faltan_costo", "f": "cop"}]
+
+
+@router.get("/excel")
+def exportar(bodegas: str | None = None, labs: str | None = None, q: str | None = None, empresa: str | None = None, crit: str | None = None,
+             zona: str = "ROJA", user=Depends(usuario_actual)):
+    """Excel de la lista de la zona elegida con los mismos filtros de la pantalla, COMPLETA (la pantalla corta a 5.000 filas) y con las mismas columnas más el nombre de la tienda,
+    el costo y la cobertura en días. Una hoja Filtros deja constancia de qué se filtró y los totales de toda la lista."""
+    d = zona_roja(bodegas, labs, q, empresa, crit, zona, 1_000_000, user)
+    filas = d["filas"]
+    with pg.connect() as c:
+        nombres = {(e, b): n for e, b, n in c.execute(text("SELECT empresa, bodega_id, descripcion FROM ddmrp.maestro_bodega")).all()}
+    for f in filas:
+        f["bodega_nombre"] = nombres.get((f["empresa"], f["bodega_id"])) or ""
+        a = (f.get("rotacion") or 0) / 30      # ADU es mensual: la cobertura se da en días de venta
+        f["cob_dias"] = f["flujo_neto"] / a if a > 0 and f.get("flujo_neto") is not None else None
+        f["tog_dias"] = f["tog_aj"] / a if a > 0 and f.get("tog_aj") is not None else None
+    wb = excel.libro()
+    excel.hoja(wb, f"Zona {d['zona'].lower()}", COLS_EXCEL, filas, fijar=5)
+    t = d["totales"]
+    excel.hoja_texto(wb, "Filtros", [("Reporte", f"Alertas · zona {d['zona'].lower()}"), ("Generado", datetime.now().strftime("%Y-%m-%d %H:%M")),
+                                     ("Usuario", f"{user.get('nombre', '')} ({user.get('id', '')})"), ("Empresa", empresa or "todas"), ("Tiendas", bodegas or "todas"),
+                                     ("Laboratorios", labs or "todos"), ("Criterios de items", crit or ""), ("Búsqueda", q or ""), ("Filas", d["total"]),
+                                     ("Total inventario", round(t["inventario"])), ("Total tránsito", round(t["en_transito"])), ("Total sobran (u.)", round(t["sobran"])),
+                                     ("Total faltan (u.)", round(t["faltan"])), ("Sobra a costo $", round(t["sobran_costo"])), ("Falta a costo $", round(t["faltan_costo"])),
+                                     ("Nota", "Sin items condenados. Sobran/Faltan son la distancia al tope verde ajustado (TOG aj.), no el sugerido del motor.")])
+    return Response(excel.a_bytes(wb), media_type=excel.XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="alertas_{d["zona"].lower()}_{datetime.now():%Y%m%d_%H%M}.xlsx"'})
