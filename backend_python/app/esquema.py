@@ -599,6 +599,12 @@ SENTENCIAS_COMPRAS = [
          ('05', '001', '0001', 'Productos Funat', 0), ('05', '001', '0002', 'Productos de terceros', 1), ('05', '001', '0003', 'Maquila Funat', 1),
          ('21', '001', '0001', 'Productos Funat', 1), ('21', '001', '0002', 'Productos de terceros', 1), ('21', '001', '0003', 'Maquila Funat', 1)
        ON CONFLICT DO NOTHING""",
+    # categorias que NO salen en los informes (ruido): se marcan en Maestros > Criterios comprables. Solo afecta informes; el abastecimiento las ve y las trabaja igual.
+    "ALTER TABLE ddmrp.categoria_compra ADD COLUMN IF NOT EXISTS ocultar_informes SMALLINT DEFAULT 0 CHECK (ocultar_informes IS NULL OR ocultar_informes IN (0, 1))",
+    """INSERT INTO ddmrp.categoria_compra (empresa, plan_id, criterio_id, nombre, se_compra, ocultar_informes) VALUES
+         ('05', '001', '0008', 'Suministros', 1, 1), ('21', '001', '0008', 'Suministros', 1, 1),
+         ('05', '001', '0009', 'Publicidad', 1, 1), ('21', '001', '0009', 'Publicidad', 1, 1) ON CONFLICT DO NOTHING""",
+    "INSERT INTO ddmrp.parametro VALUES ('ocultar_categorias_en_informes', 1, 'Informes: 1 = no muestran las categorias marcadas en Maestros > Criterios comprables (Suministros); 0 = las muestran. No afecta el abastecimiento') ON CONFLICT DO NOTHING",
 
     # Ordenes de compra que DDMRP manda a Siesa. La referencia (f420_num_docto_referencia) es la llave anti-duplicados: se arma con el id de esta tabla.
     # estado: borrador | enviando | creada | error | incierta (timeout: no se sabe si Siesa la guardo; se reconsulta por la referencia, NUNCA se reenvia a ciegas) | anulada

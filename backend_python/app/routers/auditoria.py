@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
-from ..activos import solo_activos
+from ..activos import solo_activos_informe as solo_activos      # informes: sin las categorias ocultas (Suministros); el abastecimiento usa activos.solo_activos
 from ..auditoria_xlsx import construir
 from ..bitacora import evento, usuario_de
 from ..consultas import anotar

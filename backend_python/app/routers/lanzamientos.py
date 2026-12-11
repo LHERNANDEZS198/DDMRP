@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import text
 from .. import excel
-from ..activos import solo_activos
+from ..activos import solo_activos_informe as solo_activos      # informes: sin las categorias ocultas (Suministros); el abastecimiento usa activos.solo_activos
 from ..db import pg
 from ..security import usuario_actual, requiere, empresas_permitidas
 from .control import _csv

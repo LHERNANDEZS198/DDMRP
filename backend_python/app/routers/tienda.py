@@ -6,7 +6,7 @@ import re
 from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
-from ..activos import solo_activos
+from ..activos import solo_activos_informe as solo_activos      # informes: sin las categorias ocultas (Suministros); el abastecimiento usa activos.solo_activos
 from ..db import pg
 from ..security import filtro_sql_permisos, requiere, empresas_permitidas
 from .control import FROM as CTRL_FROM, ULTIMA

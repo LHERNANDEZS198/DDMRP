@@ -69,10 +69,10 @@ MAESTROS = {
         valores={"redondeo": ("arriba", "cercano", "abajo")},   # como se redondea la cantidad al multiplo de pedido
         conservar=("activo", "redondeo", "frecuencia", "cond_pago", "pedir_verde", "factor_tor")),                 # celda vacia en la carga = no cambia
     "criterios-comprables": dict(
-        label="Criterios comprables: que categorias se compran en cada empresa", tabla="ddmrp.categoria_compra",
-        llave=["empresa", "plan_id", "criterio_id"], editable={"nombre": "txt", "se_compra": "int"},
+        label="Criterios comprables: que categorias se compran en cada empresa y cuales se ocultan en informes", tabla="ddmrp.categoria_compra",
+        llave=["empresa", "plan_id", "criterio_id"], editable={"nombre": "txt", "se_compra": "int", "ocultar_informes": "int"},
         bodega=None, producto=None, global_=True, grupo="compras",
-        booleanas=("se_compra",), conservar=("nombre", "se_compra")),
+        booleanas=("se_compra", "ocultar_informes"), conservar=("nombre", "se_compra", "ocultar_informes")),      # ocultar_informes = 1: la categoria no sale en los informes (no afecta el abastecimiento)
     "items-compras": dict(
         label="Items de compras: activo, cotizacion, unidad de pedido y unidad de empaque", tabla="ddmrp.item_compra",
         llave=["empresa", "producto_id"], editable={"activo": "int", "cotizacion": "num", "unidad_pedido": "num", "unidad_empaque": "num", "moq": "num"},

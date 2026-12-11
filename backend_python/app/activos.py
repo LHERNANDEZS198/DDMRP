@@ -27,6 +27,21 @@ def solo_activos(a: str = "s") -> str:
             f"WHERE ie_x.empresa = {a}.empresa AND ie_x.producto_id = {a}.producto_id AND ie_x.estado <> 1)))")
 
 
+OCULTAR_INFORMES = "(SELECT COALESCE(max(valor), 1) FROM ddmrp.parametro WHERE clave = 'ocultar_categorias_en_informes')"
+
+
+def en_informes(a: str = "s") -> str:
+    """Fragmento WHERE: el item NO es de una categoria oculta en los informes (Maestros > Criterios comprables, columna ocultar_informes; hoy Suministros). Solo para INFORMES:
+    el abastecimiento (motor, despacho, necesidades, ETL) no lo usa y sigue viendo todo. La subconsulta no esta correlacionada (se evalua una vez)."""
+    return (f"(({OCULTAR_INFORMES}) = 0 OR ({a}.empresa, {a}.producto_id) NOT IN (SELECT ic_o.empresa, ic_o.producto_id FROM ddmrp.item_criterio ic_o "
+            f"JOIN ddmrp.categoria_compra cc_o ON cc_o.empresa = ic_o.empresa AND cc_o.plan_id = ic_o.plan_id AND cc_o.criterio_id = ic_o.criterio_id WHERE cc_o.ocultar_informes = 1))")
+
+
+def solo_activos_informe(a: str = "s") -> str:
+    """solo_activos + sin las categorias ocultas en informes: lo que usan las pantallas e informes de lectura."""
+    return f"({solo_activos(a)} AND {en_informes(a)})"
+
+
 # tablas que se llenan desde Siesa / el motor y llevan (empresa, producto_id)
 TABLAS_CON_ITEM = ("ventas_mensual", "inventario_actual", "transitos", "demanda_calificada", "buffer_historia", "inventario_mes", "sugerencias_envio", "sugerencias_cedi", "cedi_evento")
 

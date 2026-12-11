@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import text
 from .. import excel, mapa_calor
-from ..activos import solo_activos
+from ..activos import solo_activos_informe as solo_activos      # informes: sin las categorias ocultas (Suministros); el abastecimiento usa activos.solo_activos
 from ..consultas import anotar
 from ..db import pg
 from ..security import usuario_actual, filtro_sql_permisos, requiere

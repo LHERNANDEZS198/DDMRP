@@ -18,6 +18,7 @@ from fastapi.responses import Response
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
 from .. import gmroi as gm
+from ..activos import en_informes
 from ..bitacora import usuario_de
 from ..config import settings
 from ..db import pg, siesa_engine
@@ -79,7 +80,7 @@ class Filtros:
             LEFT JOIN ddmrp.criterio cr1 ON cr1.plan_id = ic1.plan_id AND cr1.criterio_id = ic1.criterio_id
             LEFT JOIN ddmrp.item_criterio ic3 ON ic3.empresa = x.empresa AND ic3.producto_id = x.producto_id AND ic3.plan_id = :plan_acc
             LEFT JOIN ddmrp.criterio cr3 ON cr3.plan_id = ic3.plan_id AND cr3.criterio_id = ic3.criterio_id"""
-        w, p = ["TRUE"], dict(self.p)
+        w, p = ["TRUE", en_informes("x")], dict(self.p)      # sin las categorias ocultas en informes (Suministros)
         if self.emp:
             w.append("x.empresa = ANY(:emp)"); p["emp"] = self.emp
         if self.desde:
@@ -138,7 +139,7 @@ def opciones(empresa: str | None = None, user=Depends(requiere("ver_control_comp
             return _filas(c, """SELECT cr.criterio_id AS id, COALESCE(cr.nombre, cr.criterio_id) AS nombre, COALESCE(cc.se_compra, 1) = 1 AS se_compra
                                 FROM ddmrp.criterio cr
                                 LEFT JOIN ddmrp.categoria_compra cc ON cc.empresa = :e AND cc.plan_id = cr.plan_id AND cc.criterio_id = cr.criterio_id
-                                WHERE cr.plan_id = :plan AND EXISTS (SELECT 1 FROM ddmrp.item_criterio ic WHERE ic.empresa = ANY(:emps) AND ic.plan_id = cr.plan_id AND ic.criterio_id = cr.criterio_id)
+                                WHERE cr.plan_id = :plan AND COALESCE(cc.ocultar_informes, 0) = 0 AND EXISTS (SELECT 1 FROM ddmrp.item_criterio ic WHERE ic.empresa = ANY(:emps) AND ic.plan_id = cr.plan_id AND ic.criterio_id = cr.criterio_id)
                                 ORDER BY 1""", {"plan": plan, "e": emp[0], "emps": f.emp or ["05", "21"]})
         cats, accs = criterios(f.p["plan_cat"]), criterios(f.p["plan_acc"])
         # los datos de las listas son los de la empresa elegida en la barra (vacio = ambas)
