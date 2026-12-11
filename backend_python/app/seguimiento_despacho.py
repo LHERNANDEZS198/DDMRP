@@ -79,15 +79,25 @@ def etapa_de(p: dict | None) -> tuple[int, bool, dict]:
 
 def _consultar_pedido(base: str, token: str, cts: str, empresa: str) -> dict | None:
     """Pedido del traslado en la app de logistica; None si no existe todavia (404). Cualquier otro fallo sube como excepcion."""
-    url = f"{base.rstrip('/')}/logistica/api/external/pedido/?" + urllib.parse.urlencode({"q": cts, "empresa": empresa})
+    b = base.rstrip("/")
+    if "/external/pedido" not in b:      # acepta la URL base (https://host) o el endpoint completo, como se configura en cn.php del PHP
+        b += "/logistica/api/external/pedido"
+    url = f"{b}/?" + urllib.parse.urlencode({"q": cts, "empresa": empresa})
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=12) as r:
             return (json.loads(r.read().decode() or "{}") or {}).get("pedido")
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            return None
-        raise
+            try:      # 404 de "no existe el pedido" trae JSON {found:false}; un 404 con HTML es que la URL esta mal
+                if "found" in json.loads(e.read().decode() or "{}"):
+                    return None
+            except ValueError:
+                pass
+            raise RuntimeError(f"HTTP 404 en {url.split('?')[0]} (revisa la URL)") from e
+        raise RuntimeError(f"HTTP {e.code} {e.reason}") from e
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"sin conexión con {b}: {e.reason}") from e
 
 
 def actualizar(envio_id: int) -> dict:
@@ -131,15 +141,16 @@ def actualizar(envio_id: int) -> dict:
                 try:
                     return n, _consultar_pedido(base, token, n, emp), None
                 except Exception as ex:     # noqa: BLE001
-                    return n, None, str(ex)[:100]
+                    return n, None, (str(ex) or ex.__class__.__name__)[:160]
             with ThreadPoolExecutor(max_workers=8) as ex:
-                fallas = 0
+                fallas = 0; primer = ""
                 for n, p, err in ex.map(uno, nombres):
                     pedidos[n] = p
                     if err:
-                        fallas += 1; pedidos[n] = {"_error": err}
+                        fallas += 1; primer = primer or f"{n}: {err}"; pedidos[n] = {"_error": err}
+                        log.warning("Seguimiento de despacho %s: Logística falló en %s: %s", envio_id, n, err)
             if fallas:
-                avisos.append(f"{fallas} traslado(s) no se pudieron consultar en Logística; se conserva «sin escanear» hasta la próxima actualización.")
+                avisos.append(f"{fallas} traslado(s) no se pudieron consultar en Logística; se conserva «sin escanear» hasta la próxima actualización. Primer error — {primer}")
         for r in rits:
             rit = f"{r['tipo']}{r['consec']}"
             lista = por_rit.get(r["rowid"], [])
