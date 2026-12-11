@@ -643,6 +643,13 @@ SENTENCIAS_COMPRAS = [
     """CREATE TABLE IF NOT EXISTS ddmrp.despacho_envio_linea (
          envio_id BIGINT NOT NULL REFERENCES ddmrp.despacho_envio(id) ON DELETE CASCADE, bodega_id TEXT NOT NULL, id_co TEXT, producto_id TEXT NOT NULL,
          cantidad NUMERIC(16,3) NOT NULL, PRIMARY KEY (envio_id, bodega_id, producto_id))""",
+    # Progreso de cada envio hasta la entrega (seguimiento_despacho.py): una fila por RIT/traslado, se rehace en cada consulta a Siesa y a la app de logistica
+    "ALTER TABLE ddmrp.despacho_envio ADD COLUMN IF NOT EXISTS seguimiento_fecha TIMESTAMPTZ",
+    """CREATE TABLE IF NOT EXISTS ddmrp.despacho_seguimiento (
+         envio_id BIGINT NOT NULL REFERENCES ddmrp.despacho_envio(id) ON DELETE CASCADE, bodega_id TEXT NOT NULL, rit TEXT NOT NULL, rit_co TEXT, rit_fecha TIMESTAMP,
+         cts TEXT NOT NULL DEFAULT '', cts_fecha TIMESTAMP, uds_cts NUMERIC(16,3) NOT NULL DEFAULT 0, etapa SMALLINT NOT NULL DEFAULT 0, novedad BOOLEAN NOT NULL DEFAULT FALSE,
+         cajas_esc INT, cajas_tot INT, transportadora TEXT, guia TEXT, fecha_despacho TIMESTAMPTZ, fecha_entrega TIMESTAMPTZ, estado_txt TEXT, actualizado TIMESTAMPTZ NOT NULL DEFAULT now(),
+         PRIMARY KEY (envio_id, bodega_id, rit, cts))""",
     # Lo que ya salio del inventario de un REC (regla despacho_rec_primero) al marcar enviadas sin pasar por el BPM (en el BPM ya queda en despacho_envio_linea):
     # se descuenta del stock del REC hasta que el siguiente corte de inventario lo refleje. Se borra al reabrir la fila.
     """CREATE TABLE IF NOT EXISTS ddmrp.despacho_rec_salida (

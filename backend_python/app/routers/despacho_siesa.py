@@ -21,7 +21,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
-from .. import bitacora, conexiones, siesa_oc
+from .. import bitacora, conexiones, seguimiento_despacho, siesa_oc
 from ..config import settings
 from ..db import pg
 from ..plano_siesa import MESES, armar_plano_rit, co_derivado, referencia_envio
@@ -317,7 +317,13 @@ def detalle(envio_id: int, user=Depends(requiere("ver_despacho"))):
     for l in lineas:
         t = por_tienda.setdefault(l["bodega_id"], {"bodega_id": l["bodega_id"], "lineas": 0, "unidades": 0.0})
         t["lineas"] += 1; t["unidades"] += l["cantidad"]
-    return dict(e) | {"tiendas": list(por_tienda.values()), "lineas": lineas}
+    return dict(e) | {"tiendas": list(por_tienda.values()), "lineas": lineas, "seguimiento": seguimiento_despacho.leer(envio_id)}
+
+
+@router.post("/envios/{envio_id}/seguimiento")
+def actualizar_seguimiento(envio_id: int, user=Depends(requiere("ver_despacho"))):
+    """Consulta el RIT y su traslado en Siesa y el estado de cada traslado en la app de logistica (escaneo, despacho, transito, entrega). Solo lectura: no cambia nada en Siesa ni en logistica."""
+    return seguimiento_despacho.actualizar(envio_id)
 
 
 @router.post("/envios/{envio_id}/reintentar")

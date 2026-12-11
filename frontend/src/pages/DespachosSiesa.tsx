@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, Stack, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
 import Refresh from '@mui/icons-material/Refresh'
 import Replay from '@mui/icons-material/Replay'
 import { api } from '../api'
@@ -14,6 +14,48 @@ const EN_CURSO = ['borrador', 'en_bpm', 'en_revision', 'aprobada']
 // fecha en que se entregó al BPM (la de creación mientras siga en borrador, sin entregar)
 const fechaEnvio = (e: any) => { const v = e.enviado ?? e.creado; if (!v) return ''; const f = new Date(v); return isNaN(+f) ? '' : f.toLocaleString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) }
 
+// Progreso de cada RIT hasta la entrega (RIT en Siesa -> traslado CTS -> escaneo, despacho y entrega en la app de logística). Lo calcula el servidor; 5 = entregado.
+const ETAPA_COLOR: Record<string, 'default' | 'info' | 'warning' | 'success' | 'primary'> = { '-1': 'default', '0': 'default', '1': 'warning', '2': 'info', '3': 'info', '4': 'primary', '5': 'success' }
+const corto = (v?: string | null) => { if (!v) return ''; const f = new Date(v); return isNaN(+f) ? '' : f.toLocaleString('es-CO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) }
+const ent = (v: any) => Math.round(Number(v ?? 0)).toLocaleString('es-CO')
+
+function Progreso({ s, cargando, onActualizar }: { s: any; cargando: boolean; onActualizar: () => void }) {
+  const tiendas: any[] = s?.tiendas ?? []
+  if (!s) return null
+  const filas = tiendas.flatMap((t: any) => t.cts.length ? t.cts.map((c: any) => ({ t, c })) : [{ t, c: null }])
+  const entregadas = tiendas.filter(t => t.etapa === 5).length
+  return (
+    <Box sx={{ mb: 2, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
+        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Progreso por RIT</Typography>
+        {Object.entries(s.resumen ?? {}).map(([k, n]) => <Chip key={k} size="small" color={ETAPA_COLOR[k]} variant={k === '5' ? 'filled' : 'outlined'} label={`${s.etapas?.[k] ?? k}: ${n}`} />)}
+        {!!s.novedades && <Chip size="small" color="error" label={`Con novedad: ${s.novedades}`} />}
+        <Box sx={{ flex: 1 }} />
+        {s.actualizado && <Typography variant="caption" color="text.secondary">Consultado {corto(s.actualizado)}</Typography>}
+        <Tooltip title="Consultar de nuevo Siesa y Logística"><span><IconButton size="small" onClick={onActualizar} disabled={cargando}>{cargando ? <CircularProgress size={16} /> : <Refresh fontSize="small" />}</IconButton></span></Tooltip>
+      </Stack>
+      {tiendas.length > 0 && <Box sx={{ mt: 1 }}>
+        <LinearProgress variant="determinate" value={tiendas.length ? (100 * entregadas) / tiendas.length : 0} color="success" sx={{ height: 8, borderRadius: 4 }} />
+        <Typography variant="caption" color="text.secondary">{entregadas} de {tiendas.length} tiendas entregadas</Typography>
+      </Box>}
+      {(s.avisos ?? []).map((a: string, i: number) => <Alert key={i} severity="info" sx={{ mt: 1, py: 0 }}>{a}</Alert>)}
+      {!!filas.length && <Table size="small" sx={{ mt: 1 }}>
+        <TableHead><TableRow><TableCell>Tienda</TableCell><TableCell>RIT</TableCell><TableCell>Traslado</TableCell><TableCell>Etapa</TableCell><TableCell>Cajas</TableCell>
+          <TableCell>Transportadora · guía</TableCell><TableCell>Despachado</TableCell><TableCell>Entregado</TableCell><TableCell align="right">Uds enviadas / traslado</TableCell></TableRow></TableHead>
+        <TableBody>{filas.map(({ t, c }, i) => {
+          const et = c ? c.etapa : t.etapa, nov = c ? c.novedad : t.novedad
+          return (<TableRow key={i} hover>
+            <TableCell>{t.bodega_id}</TableCell><TableCell>{t.rit}</TableCell><TableCell>{c?.cts ?? ''}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}><Chip size="small" color={ETAPA_COLOR[String(et)]} label={s.etapas?.[String(et)] ?? ''} />{nov && <Tooltip title={c?.estado_txt || 'Con novedad'}><Chip size="small" color="error" label="Novedad" sx={{ ml: 0.5 }} /></Tooltip>}</TableCell>
+            <TableCell>{c?.cajas ?? ''}</TableCell>
+            <TableCell>{c ? [c.transportadora, c.guia].filter(Boolean).join(' · ') : ''}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{corto(c?.fecha_despacho)}</TableCell><TableCell sx={{ whiteSpace: 'nowrap' }}>{corto(c?.fecha_entrega)}</TableCell>
+            <TableCell align="right">{ent(t.uds_enviadas)}{c ? ` / ${ent(c.unidades)}` : ''}</TableCell>
+          </TableRow>)
+        })}</TableBody></Table>}
+    </Box>)
+}
+
 export default function DespachosSiesa({ abierto, onClose, empresa }: { abierto: boolean; onClose: () => void; empresa: string }) {
   const [d, setD] = useState<any>({ envios: [], resumen: {}, puede_reintentar: [] })
   const [msg, setMsg] = useState('')
@@ -26,7 +68,18 @@ export default function DespachosSiesa({ abierto, onClose, empresa }: { abierto:
     try { const r = await api(`/despacho/siesa/envios/${id}/reintentar`, { method: 'POST' }); setMsg(`${r.estado}: ${r.mensaje ?? ''}`); cargar() }
     catch (x: any) { setMsg('Error: ' + x.message) }
   }
-  const ver = async (id: number) => { try { setDet(await api(`/despacho/siesa/envios/${id}`)) } catch (x: any) { setMsg('Error: ' + x.message) } }
+  const [consultando, setConsultando] = useState(false)
+  // consulta Siesa y Logística y deja el progreso en el detalle abierto (solo lectura)
+  const consultar = async (id: number) => {
+    setConsultando(true)
+    try { const s = await api(`/despacho/siesa/envios/${id}/seguimiento`, { method: 'POST' }); setDet((d: any) => d && d.id === id ? { ...d, seguimiento: s } : d) }
+    catch (x: any) { setMsg('Error: ' + x.message) } finally { setConsultando(false) }
+  }
+  // al abrir el detalle se muestra lo guardado y, si ya está creado en Siesa y lo guardado es viejo (o no hay), se consulta solo
+  const ver = async (id: number) => {
+    try { const x = await api(`/despacho/siesa/envios/${id}`); setDet(x); if (x.seguimiento?.creado_en_siesa && !x.seguimiento?.vigente) consultar(id) }
+    catch (x: any) { setMsg('Error: ' + x.message) }
+  }
   return (
     <Dialog open={abierto} onClose={onClose} maxWidth="lg" fullWidth>
       <DialogTitle>Despachos enviados a Siesa · empresa {empresa}
@@ -54,7 +107,8 @@ export default function DespachosSiesa({ abierto, onClose, empresa }: { abierto:
           </TableBody>
         </Table>
         {det && <Box sx={{ mt: 2 }}>
-          <Typography variant="subtitle2">{det.referencia} · {det.nota}</Typography>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>{det.referencia} · {det.nota}</Typography>
+          <Progreso s={det.seguimiento} cargando={consultando} onActualizar={() => consultar(det.id)} />
           <Typography variant="caption" color="text.secondary">{(det.tiendas ?? []).map((t: any) => `${t.bodega_id}: ${Math.round(t.unidades ?? 0)} u`).join(' · ')}</Typography>
           <Table size="small"><TableHead><TableRow><TableCell>Tienda</TableCell><TableCell>Ítem</TableCell><TableCell>Descripción</TableCell><TableCell align="right">Cantidad</TableCell></TableRow></TableHead>
             <TableBody>{(det.lineas ?? []).map((l: any, i: number) => <TableRow key={i}><TableCell>{l.bodega_id}</TableCell><TableCell>{l.producto_id}</TableCell><TableCell>{l.descripcion}</TableCell><TableCell align="right">{Math.round(l.cantidad)}</TableCell></TableRow>)}</TableBody></Table>

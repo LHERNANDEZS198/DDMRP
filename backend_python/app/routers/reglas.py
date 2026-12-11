@@ -317,6 +317,8 @@ class WsIn(BaseModel):
 class ConexionIn(BaseModel):
     bpm_url: str | None = None
     bpm_secret: str | None = None      # None o vacio = no tocar; el secreto nunca se devuelve
+    logistica_url: str | None = None   # app de logistica (ChaTest): URL base; con su token se lee el estado de los traslados (seguimiento de despachos)
+    logistica_token: str | None = None # None o vacio = no tocar; nunca se devuelve
     ws: dict[str, WsIn] | None = None  # web service de Siesa por empresa ('05', '21'): vacio = vuelve a regir el .env
 
 
@@ -336,6 +338,13 @@ def cambiar_conexiones(body: ConexionIn, user=Depends(requiere("editar_reglas_co
         cambios["bpm_url"] = u
     if body.bpm_secret and body.bpm_secret.strip():
         cambios["bpm_secret"] = body.bpm_secret.strip()
+    if body.logistica_url is not None:
+        u = body.logistica_url.strip().rstrip("/")
+        if u and not u.lower().startswith(("http://", "https://")):
+            raise HTTPException(400, "La URL de Logística debe empezar por http:// o https://")
+        cambios["logistica_url"] = u
+    if body.logistica_token and body.logistica_token.strip():
+        cambios["logistica_token"] = body.logistica_token.strip()
     for emp, w in (body.ws or {}).items():
         if emp not in EMPRESAS:
             raise HTTPException(400, "Empresa desconocida")
@@ -355,7 +364,7 @@ def cambiar_conexiones(body: ConexionIn, user=Depends(requiere("editar_reglas_co
             c.execute(text("INSERT INTO ddmrp.conexion (clave, valor, actualizado_por) VALUES (:k, :v, :u) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado_por = EXCLUDED.actualizado_por, actualizado = now()"),
                       {"k": k, "v": v, "u": user["nombre"]})
             c.execute(text("INSERT INTO ddmrp.config_audit (tabla, llave, campo, valor_anterior, valor_nuevo, usuario) VALUES ('conexion', :k, 'valor', NULL, :n, :u)"),
-                      {"k": k, "n": "(secreto cambiado)" if ("secret" in k or "clave" in k) else v, "u": user["nombre"]})
+                      {"k": k, "n": "(secreto cambiado)" if ("secret" in k or "clave" in k or "token" in k) else v, "u": user["nombre"]})
     return conexiones.estado()
 
 
