@@ -4,7 +4,7 @@ import { Alert, Autocomplete, Box, Button, Checkbox, Chip, Dialog, DialogActions
 import Refresh from '@mui/icons-material/Refresh'
 import ContentCopy from '@mui/icons-material/ContentCopy'
 import { api, verComoProveedor } from '../api'
-import { useDocumentTitle } from '../hooks'
+import { useDocumentTitle, useDebouncedValue } from '../hooks'
 
 // Administración de los usuarios proveedor (permiso admin_proveedores): quién entra, a qué laboratorios (por empresa) y qué reportes ve; claves; correo; registro de accesos y descargas.
 const EMPRESAS: Record<string, string> = { '05': 'Funat', '21': 'Stores' }
@@ -134,18 +134,33 @@ function Usuarios() {
     </Box>)
 }
 
+const EVENTOS = ['login', 'login_fallido', 'login_rechazado', 'consulta', 'descarga', 'clave_cambiada', 'olvide_enviado', 'clave_restablecida']
+
 function Registro() {
   const [filas, setFilas] = useState<any[]>([]); const [err, setErr] = useState('')
-  const cargar = useCallback(() => { api('/proveedores-admin/registro').then(setFilas).catch((x: any) => setErr(x.message)) }, [])
+  const [origen, setOrigen] = useState('proveedores'); const [evento, setEvento] = useState(''); const [uTxt, setUTxt] = useState(''); const usuario = useDebouncedValue(uTxt.trim(), 500)
+  const cargar = useCallback(() => {
+    const p = new URLSearchParams({ origen, limite_filas: '500' }); if (evento) p.set('evento', evento); if (usuario) p.set('usuario', usuario)
+    api(`/proveedores-admin/registro?${p}`).then(r => { setFilas(r); setErr('') }).catch((x: any) => setErr(x.message))
+  }, [origen, evento, usuario])
   useEffect(() => { cargar() }, [cargar])
   return (
     <Box>
-      <Stack direction="row" sx={{ mb: 1, alignItems: 'center' }} spacing={1}><Typography variant="body2" color="text.secondary">Ingresos, intentos fallidos, descargas y cambios de claves (los últimos 300).</Typography>
-        <Tooltip title="Actualizar"><IconButton size="small" onClick={cargar}><Refresh fontSize="small" /></IconButton></Tooltip></Stack>
+      <Stack direction="row" sx={{ mb: 1, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }} spacing={1}>
+        <TextField select size="small" label="Quién" value={origen} onChange={e => setOrigen(e.target.value)} sx={{ minWidth: 190 }}>
+          <MenuItem value="proveedores">Lo que hacen los proveedores</MenuItem><MenuItem value="admin">Lo que hacemos nosotros</MenuItem><MenuItem value="todo">Todo</MenuItem>
+        </TextField>
+        <TextField size="small" label="Usuario" value={uTxt} onChange={e => setUTxt(e.target.value)} sx={{ width: 200 }} />
+        {origen !== 'admin' && <TextField select size="small" label="Evento" value={evento} onChange={e => setEvento(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="">Todos</MenuItem>{EVENTOS.map(x => <MenuItem key={x} value={x}>{x}</MenuItem>)}</TextField>}
+        <Tooltip title="Actualizar"><IconButton size="small" onClick={cargar}><Refresh fontSize="small" /></IconButton></Tooltip>
+        <Typography variant="caption" color="text.secondary">Ingresos, intentos fallidos, consultas de reportes (una por reporte cada 10 min), descargas y cambios de clave. Últimos 500.</Typography>
+      </Stack>
       {err && <Alert severity="error">{err}</Alert>}
       <Table size="small"><TableHead><TableRow><TableCell>Fecha</TableCell><TableCell>Usuario</TableCell><TableCell>Evento</TableCell><TableCell>Detalle</TableCell><TableCell>IP</TableCell></TableRow></TableHead>
         <TableBody>{filas.map(r => <TableRow key={r.id}><TableCell sx={{ whiteSpace: 'nowrap' }}>{fh(r.fecha)}</TableCell><TableCell>{r.usuario}</TableCell>
-          <TableCell><Chip size="small" color={/fallido|fallo|rechazado/.test(r.evento) ? 'error' : 'default'} label={r.evento} /></TableCell><TableCell sx={{ maxWidth: 480 }}>{r.detalle}</TableCell><TableCell>{r.ip}</TableCell></TableRow>)}</TableBody></Table>
+          <TableCell><Chip size="small" color={/fallido|fallo|rechazado/.test(r.evento) ? 'error' : 'default'} label={r.evento} /></TableCell><TableCell sx={{ maxWidth: 480 }}>{r.detalle}</TableCell><TableCell>{r.ip}</TableCell></TableRow>)}
+          {!filas.length && <TableRow><TableCell colSpan={5}><Typography color="text.secondary">Sin eventos con estos filtros.</Typography></TableCell></TableRow>}</TableBody></Table>
     </Box>)
 }
 

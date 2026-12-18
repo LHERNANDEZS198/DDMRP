@@ -35,7 +35,7 @@ v AS (
     COALESCE(SUM(a.cantidad) FILTER (WHERE m.n = 9), 0)::float8 AS m9,
     COALESCE(SUM(a.cantidad) FILTER (WHERE m.n = 10), 0)::float8 AS m10,
     COALESCE(SUM(a.cantidad) FILTER (WHERE m.n = 11), 0)::float8 AS m11
-  FROM ddmrp.ventas_mensual a JOIN meses m ON m.mes = a.mes
+  FROM ddmrp.v_ventas_demanda a JOIN meses m ON m.mes = a.mes
   LEFT JOIN rec r ON r.empresa = a.empresa AND r.rec_id = a.producto_id
   WHERE ($2::text = '' OR a.empresa = $2::text)   -- --empresa se filtra AQUI, en la lectura (no al final): una constante arriba le da al planificador estimaciones de 3 filas y elige bucles anidados eternos
   GROUP BY a.empresa, a.bodega_id, COALESCE(r.original_id, a.producto_id)
@@ -136,7 +136,7 @@ v AS (
     COALESCE(SUM(a.cantidad) FILTER (WHERE m.n = 9), 0)::float8 AS m9,
     COALESCE(SUM(a.cantidad) FILTER (WHERE m.n = 10), 0)::float8 AS m10,
     COALESCE(SUM(a.cantidad) FILTER (WHERE m.n = 11), 0)::float8 AS m11
-  FROM ddmrp.ventas_mensual a JOIN meses m ON m.mes = a.mes
+  FROM ddmrp.v_ventas_demanda a JOIN meses m ON m.mes = a.mes
   JOIN ddmrp.v_origen_cedi o ON o.empresa = a.empresa AND o.origen = a.bodega_id
   LEFT JOIN rec r ON r.empresa = a.empresa AND r.rec_id = a.producto_id
   WHERE ($2::text = '' OR a.empresa = $2::text)

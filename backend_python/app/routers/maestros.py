@@ -36,6 +36,9 @@ MAESTROS = {
     "bodegas-factura": dict(
         label="Bodegas que venden por factura: su venta se lee de las facturas (FED/FEM/NED/CFV), no del POS", tabla="ddmrp.bodega_factura",
         llave=["empresa", "bodega_id"], editable={"nota": "txt"}, bodega=None, producto=None, global_=True, empresa_obligatoria=True),
+    "ctb-destinos": dict(
+        label="CTB que cuentan como venta: bodegas destino (canales virtuales). Lo que las tiendas les trasladan por CTB se cuenta como venta de la tienda de origen", tabla="ddmrp.ctb_destino",
+        llave=["empresa", "bodega_id"], editable={"nota": "txt"}, bodega=None, producto=None, global_=True, empresa_obligatoria=True),
     "cedis": dict(
         label="CEDIs: bodegas desde donde se abastece a las tiendas", tabla="ddmrp.maestro_cedi",
         llave=["empresa", "bodega_id"], editable={"descripcion": "txt"}, bodega=None, producto=None, global_=True, empresa_obligatoria=True),

@@ -443,6 +443,22 @@ SENTENCIAS_CEDI = [
        SELECT bf.empresa, c.bodega_id AS cedi, bf.bodega_id AS origen FROM ddmrp.bodega_factura bf JOIN cedis c ON c.empresa = bf.empresa
        WHERE NOT EXISTS (SELECT 1 FROM ddmrp.maestro_cedi mc WHERE mc.empresa = bf.empresa AND mc.bodega_id = bf.bodega_id)
          AND NOT EXISTS (SELECT 1 FROM ddmrp.abast_bitacora bx WHERE bx.empresa = bf.empresa AND bx.bodega_id = bf.bodega_id AND COALESCE(bx.activa, 1) = 0)""",
+    # CTB (traslados entre bodegas) de las tiendas hacia los canales virtuales: cuentan como VENTA de la tienda de origen para la demanda del modelo (no para el valor,
+    # el margen ni la ABC). Destinos = maestro ctb_destino (se siembra una sola vez); prender/apagar = regla ctb_cuenta_como_venta (general o por empresa).
+    "CREATE TABLE IF NOT EXISTS ddmrp.ctb_destino (empresa TEXT NOT NULL, bodega_id TEXT NOT NULL, nota TEXT, PRIMARY KEY (empresa, bodega_id))",
+    """INSERT INTO ddmrp.ctb_destino (empresa, bodega_id, nota)
+       SELECT '05', b, 'Canal virtual' FROM (VALUES ('SVS01'), ('SVW01'), ('SVM01'), ('SVD01')) v(b)
+       WHERE NOT EXISTS (SELECT 1 FROM ddmrp.parametro WHERE clave = 'ctb_cuenta_como_venta') ON CONFLICT DO NOTHING""",
+    "INSERT INTO ddmrp.parametro VALUES ('ctb_cuenta_como_venta', 1, 'CTB (traslados entre bodegas) de las tiendas hacia las bodegas del maestro «CTB que cuentan como venta»: 1 = cuentan como venta de la tienda de origen en la demanda del modelo, 0 = no. Aplica en el siguiente ETL de ventas y motor') ON CONFLICT DO NOTHING",
+    """CREATE TABLE IF NOT EXISTS ddmrp.ventas_ctb_mensual (
+         empresa TEXT NOT NULL, mes CHAR(6) NOT NULL, bodega_id TEXT NOT NULL, producto_id TEXT NOT NULL, destino TEXT NOT NULL, cantidad NUMERIC NOT NULL,
+         PRIMARY KEY (empresa, mes, bodega_id, producto_id, destino))""",
+    # lo que lee el motor como venta: las ventas de siempre + los CTB (solo de las empresas con la regla prendida)
+    """CREATE OR REPLACE VIEW ddmrp.v_ventas_demanda AS
+       SELECT empresa, mes, bodega_id, producto_id, cantidad FROM ddmrp.ventas_mensual
+       UNION ALL
+       SELECT c.empresa, c.mes, c.bodega_id, c.producto_id, c.cantidad FROM ddmrp.ventas_ctb_mensual c
+       WHERE COALESCE((SELECT p.valor FROM ddmrp.v_parametro p WHERE p.empresa = c.empresa AND p.clave = 'ctb_cuenta_como_venta'), 0) >= 1""",
     # lo que leen los Informes: tiendas + CEDI. Cual de los dos se ve lo decide app/modo.py (por defecto solo tiendas)
     f"""CREATE OR REPLACE VIEW ddmrp.v_sugerencias_informe AS
         SELECT {COLS_SUG} FROM ddmrp.sugerencias_envio UNION ALL SELECT {COLS_SUG} FROM ddmrp.sugerencias_cedi""",

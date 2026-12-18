@@ -395,6 +395,7 @@ VENTAS_SQL_FILE = Path(__file__).parent / "sql" / "ventas_siesa.sql"
 
 
 VENTAS_CEDI_SQL_FILE = Path(__file__).parent / "sql" / "ventas_cedi_siesa.sql"
+CTB_SQL_FILE = Path(__file__).parent / "sql" / "ctb_siesa.sql"      # CTB de las tiendas hacia los canales virtuales (cuentan como venta de la tienda de origen)
 
 
 def _ventas_sql(archivo: Path = VENTAS_SQL_FILE) -> str | None:
@@ -1116,6 +1117,8 @@ def _sincronizar_ventas(solo_emp: str | None = None) -> dict:
                 csql = _ventas_sql(VENTAS_CEDI_SQL_FILE)   # ventas directas del CEDI (PT001); su rotacion tambien cuenta para la necesidad de compra
                 cur.execute("CREATE TEMP TABLE stg_vm (empresa text, mes char(6), bodega_id text, producto_id text, cantidad numeric, valor numeric) ON COMMIT DROP")
                 leidas: list[str] = []
+                ctb_filas: dict[tuple, float] = {}     # (empresa, mes, tienda origen, referencia, destino) -> unidades
+                ctb_leidas: list[tuple] = []            # (empresa, tienda) cuyas CTB se leyeron bien: solo esas se reemplazan
                 tiendas_l: list[tuple] = []   # solo tiendas (sin CEDI): para avisar cuales no trajeron ninguna venta
                 for empresa, db in _bases(solo_emp):
                     progreso.empresa(empresa)
@@ -1143,6 +1146,33 @@ def _sincronizar_ventas(solo_emp: str | None = None) -> dict:
                         leidas += [(empresa, b) for b in bods]
                         if "cedi" not in clave:
                             tiendas_l += [(empresa, b) for b in bods]
+                    # CTB hacia los canales virtuales: cuentan como venta de la tienda de origen (regla ctb_cuenta_como_venta, destinos en el maestro ctb_destino).
+                    # Si falla (p.ej. un nombre de columna distinto en Siesa) NO tumba las ventas: queda el aviso en el resumen y se sigue sin CTB.
+                    ctb_sql = _ventas_sql(CTB_SQL_FILE)
+                    if ctb_sql and bodegas:
+                        cur.execute("""SELECT COALESCE((SELECT valor FROM ddmrp.parametro_empresa WHERE empresa = %s AND clave = 'ctb_cuenta_como_venta'),
+                                                       (SELECT valor FROM ddmrp.parametro WHERE clave = 'ctb_cuenta_como_venta'), 0)""", (empresa,))
+                        activa = (cur.fetchone() or [0])[0] or 0
+                        cur.execute("SELECT bodega_id FROM ddmrp.ctb_destino WHERE empresa = %s", (empresa,))
+                        destinos = [r[0] for r in cur.fetchall()]
+                        if float(activa) >= 1 and destinos:
+                            try:
+                                progreso.avance(f"Leyendo CTB hacia {', '.join(destinos)} en {db}…")
+                                tmp: dict[tuple, float] = {}
+                                for mes, bod, ref, dest, cant in _stream(eng, _con_estado(ctb_sql, filtrar),
+                                                                          {"cia": settings.siesa_cia, "bodegas": bodegas, "destinos": destinos, "todas": sorted(set(bodegas) | set(destinos)), "desde": desde},
+                                                                          expanding=("bodegas", "destinos", "todas")):
+                                    k = (empresa, mes, bod, ref, dest)
+                                    tmp[k] = tmp.get(k, 0.0) + float(cant or 0)
+                                ctb_filas.update(tmp)
+                                ctb_leidas += [(empresa, b) for b in bodegas]
+                                res[f"ctb_{empresa}"] = len(tmp)
+                                res[f"ctb_unidades_{empresa}"] = round(sum(tmp.values()), 2)
+                            except Exception as e:       # noqa: BLE001
+                                log.exception("No se pudieron leer las CTB de %s", empresa)
+                                res[f"aviso_ctb_{empresa}"] = f"{type(e).__name__}: {str(e)[:300]}"
+                        else:
+                            res[f"ctb_{empresa}"] = "regla apagada" if float(activa) < 1 else "sin destinos en el maestro"
                 if not leidas:
                     raise RuntimeError("No hay bodegas para leer (revisa SIESA_DB / SIESA_DB_S y la bitacora)")
                 cur.execute("SELECT DISTINCT empresa, bodega_id FROM stg_vm")
@@ -1157,10 +1187,17 @@ def _sincronizar_ventas(solo_emp: str | None = None) -> dict:
                 cur.execute("""INSERT INTO ddmrp.ventas_mensual (empresa, mes, bodega_id, producto_id, cantidad, valor)
                                SELECT empresa, mes, bodega_id, producto_id, SUM(cantidad), COALESCE(SUM(valor), 0) FROM stg_vm
                                WHERE mes >= %s GROUP BY 1, 2, 3, 4""", (f"{desde:%Y%m}",))
+                if ctb_leidas:
+                    cur.execute("DELETE FROM ddmrp.ventas_ctb_mensual WHERE mes >= %s AND (empresa || '|' || bodega_id) = ANY(%s)",
+                                (f"{desde:%Y%m}", [f"{e}|{b}" for e, b in ctb_leidas]))
+                    cur.executemany("""INSERT INTO ddmrp.ventas_ctb_mensual (empresa, mes, bodega_id, producto_id, destino, cantidad) VALUES (%s, %s, %s, %s, %s, %s)
+                                       ON CONFLICT (empresa, mes, bodega_id, producto_id, destino) DO UPDATE SET cantidad = EXCLUDED.cantidad""",
+                                    [(e, m, b, r, d, c) for (e, m, b, r, d), c in ctb_filas.items() if m >= f"{desde:%Y%m}" and c != 0])
                 res["meses_desde"] = f"{desde:%Y%m}"
                 ret = _param(cur, "meses_retencion_ventas")
                 ret = int(min(max(ret if ret else 36, 13), 120))
                 cur.execute("DELETE FROM ddmrp.ventas_mensual WHERE mes < to_char(current_date - make_interval(months => %s), 'YYYYMM')", (ret,))
+                cur.execute("DELETE FROM ddmrp.ventas_ctb_mensual WHERE mes < to_char(current_date - make_interval(months => %s), 'YYYYMM')", (ret,))
                 res["ventas_borradas_por_antiguas"] = cur.rowcount
                 res["fuera_del_maestro"] = _purgar_fuera_del_maestro(cur)
             raw.commit()

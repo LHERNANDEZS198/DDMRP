@@ -5,6 +5,7 @@ Los parametros llegan por GET; el unico POST con sesion es cambiar la clave."""
 import hashlib
 import io
 import secrets
+import time
 from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -196,7 +197,7 @@ def _like(q: str | None) -> str | None:
     return f"%{q}%" if q else None
 
 
-def _excel(nombre: str, hojas: list[tuple[str, list[str], list[list]]], u: dict, empresa: str, filtros: str) -> Response:
+def _excel(nombre: str, hojas: list[tuple[str, list[str], list[list]]], u: dict, empresa: str, filtros: str, request: Request | None = None) -> Response:
     """Excel con valores (sin formulas). Los textos se escriben como texto aunque empiecen por = + - @ (asi un dato no puede convertirse en formula)."""
     wb = Workbook(); wb.remove(wb.active)
     for titulo, cab, filas in hojas:
@@ -214,9 +215,24 @@ def _excel(nombre: str, hojas: list[tuple[str, list[str], list[list]]], u: dict,
         if filas:
             ws.auto_filter.ref = ws.dimensions
     buf = io.BytesIO(); wb.save(buf)
-    pv.registrar("descarga", u["id"], u["usuario"], f"{nombre} empresa={empresa} {filtros}"[:480])
+    pv.registrar("descarga", u["id"], u["usuario"], f"{nombre} empresa={empresa} {filtros}"[:480], pv.ip_de(request) if request else "")
     return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{nombre}_{date.today().isoformat()}.xlsx"'})
+
+
+_ULT_CONSULTA: dict[tuple, float] = {}
+VENTANA_CONSULTA_S = 600
+
+
+def _consulta(u: dict, request: Request, reporte: str, empresa: str, filtros: str) -> None:
+    """Deja rastro de que el proveedor abrio un reporte (no de cada cambio de filtro: una fila por reporte y empresa cada 10 minutos)."""
+    ahora = time.monotonic(); k = (u["id"], reporte, empresa)
+    if ahora - _ULT_CONSULTA.get(k, -1e9) < VENTANA_CONSULTA_S:
+        return
+    if len(_ULT_CONSULTA) > 5000:
+        _ULT_CONSULTA.clear()
+    _ULT_CONSULTA[k] = ahora
+    pv.registrar("consulta", u["id"], u["usuario"], f"{reporte} empresa={empresa} {filtros}".strip()[:480], pv.ip_de(request))
 
 
 def _ctx(u: dict, reporte: str, empresa: str, labs: str | None) -> list[str]:
@@ -254,18 +270,20 @@ def _ventas(u, empresa, desde, hasta, labs, q, canal) -> dict:
 
 
 @router.get("/ventas")
-def ventas(empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, canal: str | None = None, u=Depends(pv.proveedor_al_dia)):
-    return _ventas(u, empresa, desde, hasta, labs, q, canal)
+def ventas(request: Request, empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, canal: str | None = None, u=Depends(pv.proveedor_al_dia)):
+    d = _ventas(u, empresa, desde, hasta, labs, q, canal)
+    _consulta(u, request, 'ventas', empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''} canal={canal or ''}")
+    return d
 
 
 @router.get("/ventas/excel")
-def ventas_excel(empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, canal: str | None = None, u=Depends(pv.proveedor_al_dia)):
+def ventas_excel(request: Request, empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, canal: str | None = None, u=Depends(pv.proveedor_al_dia)):
     d = _ventas(u, empresa, desde, hasta, labs, q, canal)
     hojas = [("Ventas por producto", ["Referencia", "Descripción", "Laboratorio", "Unidades", "Venta neta", "Unidades prom. mensual", "Venta neta prom. mensual"],
               [[r["producto_id"], r["descripcion"], r["laboratorio"], r["unidades"], r["venta_neta"], round(r["unidades_mes"], 2), round(r["venta_mes"], 2)] for r in d["filas"]]),
              ("Por mes", ["Periodo", "Unidades", "Venta neta"], [[r["periodo"], r["unidades"], r["venta_neta"]] for r in d["serie"]]),
              ("Por canal", ["Canal", "Ítems", "Unidades", "Venta neta"], [[r["grupo"], r["items"], r["unidades"], r["venta_neta"]] for r in d["canales"]])]
-    return _excel("Ventas", hojas, u, empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''} canal={canal or ''}")
+    return _excel("Ventas", hojas, u, empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''} canal={canal or ''}", request)
 
 
 # ---------------------------------------------------------------- 2. inventario
@@ -295,12 +313,14 @@ def _inventario(u, empresa, labs, q, solo_con_stock) -> dict:
 
 
 @router.get("/inventario")
-def inventario(empresa: str, labs: str | None = None, q: str | None = None, solo_con_stock: bool = False, u=Depends(pv.proveedor_al_dia)):
-    return _inventario(u, empresa, labs, q, solo_con_stock)
+def inventario(request: Request, empresa: str, labs: str | None = None, q: str | None = None, solo_con_stock: bool = False, u=Depends(pv.proveedor_al_dia)):
+    d = _inventario(u, empresa, labs, q, solo_con_stock)
+    _consulta(u, request, 'inventario', empresa, f"labs={labs or ''} q={q or ''}")
+    return d
 
 
 @router.get("/inventario/tiendas")
-def inventario_tiendas(empresa: str, producto_id: str, u=Depends(pv.proveedor_al_dia)):
+def inventario_tiendas(request: Request, empresa: str, producto_id: str, u=Depends(pv.proveedor_al_dia)):
     """Inventario de UN item por tienda. El item debe ser de uno de SUS laboratorios (si no, 404: no se confirma que exista)."""
     L = _ctx(u, "inventario", empresa, None)
     with pg.connect() as c:
@@ -314,11 +334,11 @@ def inventario_tiendas(empresa: str, producto_id: str, u=Depends(pv.proveedor_al
 
 
 @router.get("/inventario/excel")
-def inventario_excel(empresa: str, labs: str | None = None, q: str | None = None, solo_con_stock: bool = False, u=Depends(pv.proveedor_al_dia)):
+def inventario_excel(request: Request, empresa: str, labs: str | None = None, q: str | None = None, solo_con_stock: bool = False, u=Depends(pv.proveedor_al_dia)):
     d = _inventario(u, empresa, labs, q, solo_con_stock)
     hojas = [("Inventario", ["Referencia", "Descripción", "Laboratorio", "CEDI", "Tiendas", "Total", "Rotación (uds/mes)", "Días de cobertura"],
               [[r["producto_id"], r["descripcion"], r["laboratorio"], r["cedi"], r["tiendas"], r["total"], r["rotacion"], r["dias_cobertura"]] for r in d["filas"]])]
-    return _excel("Inventario", hojas, u, empresa, f"labs={labs or ''} q={q or ''}")
+    return _excel("Inventario", hojas, u, empresa, f"labs={labs or ''} q={q or ''}", request)
 
 
 # ---------------------------------------------------------------- 3. ordenes de compra (pendientes y cumplimiento)
@@ -350,12 +370,14 @@ def _oc(u, empresa, desde, hasta, labs, q) -> dict:
 
 
 @router.get("/oc")
-def oc(empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, u=Depends(pv.proveedor_al_dia)):
-    return _oc(u, empresa, desde, hasta, labs, q)
+def oc(request: Request, empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, u=Depends(pv.proveedor_al_dia)):
+    d = _oc(u, empresa, desde, hasta, labs, q)
+    _consulta(u, request, 'oc', empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''}")
+    return d
 
 
 @router.get("/oc/excel")
-def oc_excel(empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, u=Depends(pv.proveedor_al_dia)):
+def oc_excel(request: Request, empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, u=Depends(pv.proveedor_al_dia)):
     d = _oc(u, empresa, desde, hasta, labs, q)
     si = lambda v: None if v is None else ("Sí" if v else "No")      # noqa: E731
     hojas = [("Pendientes por recibir", ["Orden", "Referencia", "Descripción", "Cantidad", "Fecha OC", "Fecha esperada", "Días de atraso"],
@@ -365,7 +387,7 @@ def oc_excel(empresa: str, desde: str | None = None, hasta: str | None = None, l
                 None if r["otif"] is None else round(r["otif"] * 100, 1), r["lineas"]] for r in d["serie"]]),
              ("Líneas de OC", ["Orden", "Referencia", "Descripción", "Fecha OC", "Fecha pactada", "Fecha entrada", "Pedida", "Recibida", "A tiempo", "Completa"],
               [[r["oc"], r["producto_id"], r["descripcion"], r["fecha_oc"], r["fecha_pactada"], r["fecha_entrada"], r["pedida"], r["entrada"], si(r["a_tiempo"]), si(r["completa"])] for r in d["lineas"]])]
-    return _excel("OrdenesCompra", hojas, u, empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''}")
+    return _excel("OrdenesCompra", hojas, u, empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''}", request)
 
 
 # ---------------------------------------------------------------- 4. consignacion
@@ -409,12 +431,14 @@ def _consignacion(u, empresa, desde, hasta, labs, q, solo_ventas) -> dict:
 
 
 @router.get("/consignacion")
-def consignacion(empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, solo_ventas: bool = False, u=Depends(pv.proveedor_al_dia)):
-    return _consignacion(u, empresa, desde, hasta, labs, q, solo_ventas)
+def consignacion(request: Request, empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, solo_ventas: bool = False, u=Depends(pv.proveedor_al_dia)):
+    d = _consignacion(u, empresa, desde, hasta, labs, q, solo_ventas)
+    _consulta(u, request, 'consignacion', empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''}")
+    return d
 
 
 @router.get("/consignacion/excel")
-def consignacion_excel(empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, solo_ventas: bool = False, u=Depends(pv.proveedor_al_dia)):
+def consignacion_excel(request: Request, empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, solo_ventas: bool = False, u=Depends(pv.proveedor_al_dia)):
     d = _consignacion(u, empresa, desde, hasta, labs, q, solo_ventas)
     cab = ["Referencia", "Descripción", "Laboratorio", "Ventas (uds)", "Inventario"]
     if d["con_costos"]:
@@ -425,4 +449,4 @@ def consignacion_excel(empresa: str, desde: str | None = None, hasta: str | None
         if d["con_costos"]:
             f += [r["costo"], r["iva_tasa"], r["costo_total"], r["iva_total"], r["total"]]
         filas.append(f)
-    return _excel("Consignacion", [("Consignación", cab, filas)], u, empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''}")
+    return _excel("Consignacion", [("Consignación", cab, filas)], u, empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''}", request)

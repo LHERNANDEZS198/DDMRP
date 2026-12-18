@@ -198,11 +198,17 @@ def ver_como(pid: int, request: Request, user=Depends(requiere("admin_proveedore
 
 
 @router.get("/registro")
-def registro(proveedor_id: int | None = None, limite_filas: int = 300):
+def registro(proveedor_id: int | None = None, usuario: str = "", evento: str = "", origen: str = "proveedores", limite_filas: int = 300):
+    """origen: proveedores (lo que hacen ellos), admin (lo que hacemos nosotros) o todo."""
     n = min(max(limite_filas, 10), 2000)
     with pg.connect() as c:
         r = c.execute(text("""SELECT id, proveedor_id, usuario, evento, detalle, ip, fecha FROM ddmrp.proveedor_log
-                              WHERE (CAST(:p AS int) IS NULL OR proveedor_id = :p) ORDER BY id DESC LIMIT :n"""), {"p": proveedor_id, "n": n}).mappings()
+                              WHERE (CAST(:p AS int) IS NULL OR proveedor_id = :p)
+                                AND (CAST(:u AS text) IS NULL OR usuario ILIKE :u)
+                                AND (CAST(:e AS text) IS NULL OR evento = :e)
+                                AND (:o = 'todo' OR (:o = 'admin' AND evento LIKE 'admin\\_%') OR (:o = 'proveedores' AND evento NOT LIKE 'admin\\_%'))
+                              ORDER BY id DESC LIMIT :n"""),
+                      {"p": proveedor_id, "u": f"%{usuario.strip()}%" if usuario.strip() else None, "e": evento.strip() or None, "o": origen if origen in ("admin", "todo") else "proveedores", "n": n}).mappings()
         return [dict(x) for x in r]
 
 
