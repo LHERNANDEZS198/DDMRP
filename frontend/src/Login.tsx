@@ -4,16 +4,21 @@ import PersonOutline from '@mui/icons-material/PersonOutline'
 import LockOutlined from '@mui/icons-material/LockOutlined'
 import Visibility from '@mui/icons-material/Visibility'
 import VisibilityOff from '@mui/icons-material/VisibilityOff'
-import { login } from './api'
+import { login, loginProveedor, api } from './api'
 import { VERDE } from './theme'
 
 export default function Login({ onOk }: { onOk: () => void }) {
   const [u, setU] = useState(''); const [p, setP] = useState(''); const [ver, setVer] = useState(false)
   const [aviso] = useState(() => { try { const m = sessionStorage.getItem('aviso_sesion') || ''; sessionStorage.removeItem('aviso_sesion'); return m } catch { return '' } })
+  const [prov, setProv] = useState(false); const [olvide, setOlvide] = useState(false); const [msg, setMsg] = useState('')
   const [err, setErr] = useState(''); const [cargando, setCargando] = useState(false)
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setCargando(true)
-    try { await login(u.trim(), p); onOk() } catch (x: any) { setErr(x.message) } finally { setCargando(false) }
+    try { await (prov ? loginProveedor(u.trim(), p) : login(u.trim(), p)); onOk() } catch (x: any) { setErr(x.message) } finally { setCargando(false) }
+  }
+  const pedirEnlace = async () => {
+    setErr(''); setMsg(''); setCargando(true)
+    try { const r = await api('/proveedor/olvide', { method: 'POST', body: JSON.stringify({ usuario: u.trim() }) }); setMsg(r.mensaje) } catch (x: any) { setErr(x.message) } finally { setCargando(false) }
   }
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: '#f5f7f0', display: 'flex', alignItems: 'center', justifyContent: 'center', px: 2 }}>
@@ -23,18 +28,25 @@ export default function Login({ onOk }: { onOk: () => void }) {
         </Box>
         <Box component="form" onSubmit={enviar} sx={{ p: 4, display: 'grid', gap: 2 }}>
           <Box>
-            <Box sx={{ fontSize: 20, fontWeight: 700 }}>Abastecimiento DDMRP</Box>
-            <Box sx={{ color: 'text.secondary', fontSize: 14 }}>Inicia sesión para continuar</Box>
+            <Box sx={{ fontSize: 20, fontWeight: 700 }}>{prov ? 'Portal de proveedores' : 'Abastecimiento DDMRP'}</Box>
+            <Box sx={{ color: 'text.secondary', fontSize: 14 }}>{olvide ? 'Escribe tu usuario o correo y te enviamos un enlace' : 'Inicia sesión para continuar'}</Box>
           </Box>
           {aviso && !err && <Alert severity="warning">{aviso}</Alert>}
           {err && <Alert severity="error">{err}</Alert>}
+          {msg && <Alert severity="success">{msg}</Alert>}
           <TextField label="Usuario" value={u} onChange={e => setU(e.target.value)} autoFocus fullWidth size="small"
             slotProps={{ input: { startAdornment: <InputAdornment position="start"><PersonOutline fontSize="small" /></InputAdornment> } }} />
-          <TextField label="Clave" type={ver ? 'text' : 'password'} value={p} onChange={e => setP(e.target.value)} fullWidth size="small"
+          {!olvide && <TextField label="Clave" type={ver ? 'text' : 'password'} value={p} onChange={e => setP(e.target.value)} fullWidth size="small"
             slotProps={{ input: {
               startAdornment: <InputAdornment position="start"><LockOutlined fontSize="small" /></InputAdornment>,
-              endAdornment: <InputAdornment position="end"><IconButton size="small" onClick={() => setVer(!ver)}>{ver ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}</IconButton></InputAdornment> } }} />
-          <Button type="submit" variant="contained" size="large" disabled={cargando || !u || !p}>{cargando ? 'Entrando…' : 'Entrar'}</Button>
+              endAdornment: <InputAdornment position="end"><IconButton size="small" onClick={() => setVer(!ver)}>{ver ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}</IconButton></InputAdornment> } }} />}
+          {olvide
+            ? <Button variant="contained" size="large" disabled={cargando || !u} onClick={pedirEnlace}>{cargando ? 'Enviando…' : 'Enviarme el enlace'}</Button>
+            : <Button type="submit" variant="contained" size="large" disabled={cargando || !u || !p}>{cargando ? 'Entrando…' : 'Entrar'}</Button>}
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+            <Button size="small" onClick={() => { setProv(!prov); setOlvide(false); setErr(''); setMsg('') }}>{prov ? 'Soy del equipo Funat' : 'Acceso para proveedores'}</Button>
+            {prov && <Button size="small" onClick={() => { setOlvide(!olvide); setErr(''); setMsg('') }}>{olvide ? 'Volver' : '¿Olvidaste tu clave?'}</Button>}
+          </Box>
         </Box>
       </Paper>
     </Box>)

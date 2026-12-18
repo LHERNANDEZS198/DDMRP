@@ -18,7 +18,7 @@ def login(form: OAuth2PasswordRequestForm = Depends()):
     except Exception as e:  # reloj inalcanzable, columna inexistente, etc.: no es una clave mala
         log.exception("Fallo consultando el MySQL de reloj")
         raise HTTPException(503, f"No se pudo consultar reloj ({type(e).__name__}). Revisa AUTH_MYSQL_* y los logs del backend.")
-    if not u or str(u["id"]).startswith("prueba:"):
+    if not u or str(u["id"]).startswith(("prueba:", "prov:")):
         limite.fallo(form.username)
         log.warning("Login fallido de %r", form.username[:64])
         raise HTTPException(401, "Credenciales invalidas")

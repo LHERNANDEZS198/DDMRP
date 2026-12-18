@@ -18,6 +18,7 @@ import MonitorHeart from '@mui/icons-material/MonitorHeart'
 import ShoppingCart from '@mui/icons-material/ShoppingCart'
 import ShoppingBasket from '@mui/icons-material/ShoppingBasket'
 import SettingsIcon from '@mui/icons-material/Settings'
+import Storefront from '@mui/icons-material/Storefront'
 import { useYo } from './Yo'
 import { NOMBRE_EMPRESA, useEmpresa } from './Empresa'
 import { BannerSalud } from './Salud'
@@ -55,6 +56,7 @@ export const NAV = [
   { to: '/reglas', label: 'Reglas de pedido', icon: <Rule />, req: ['editar_reglas', 'correr_motor'] },
   { to: '/compras/reglas', label: 'Reglas de compras', icon: <Rule />, req: ['ver_compras', 'cargar_maestros_compras', 'editar_reglas_compras'] },
   { to: '/usuarios', label: 'Usuarios', icon: <ManageAccounts />, req: ['admin_usuarios'] },
+  { to: '/proveedores', label: 'Proveedores', icon: <Storefront />, req: ['admin_proveedores'] },
   { to: '/log', label: 'Log', icon: <History />, req: ['ver_log'] },
   { to: '/diagnostico', label: 'Diagnóstico', icon: <MonitorHeart />, req: ['ver_diagnostico'] },
 ]
@@ -75,7 +77,7 @@ export default function Shell() {
   const [anclaV, setAnclaV] = useState<HTMLElement | null>(null)
   const [menuEmp, setMenuEmp] = useState(false) // con el menú abierto el tooltip se apaga: tapaba la primera opción
   // menú «Config»: motor, reglas de pedido, usuarios, log y diagnóstico en un solo desplegable
-  const CONFIG = ['/motor', '/reglas', '/compras/reglas', '/usuarios', '/log', '/diagnostico']
+  const CONFIG = ['/motor', '/reglas', '/compras/reglas', '/usuarios', '/proveedores', '/log', '/diagnostico']
   const CONFIG_OK = NAV_OK.filter(n => CONFIG.includes(n.to))
   const [anclaC, setAnclaC] = useState<HTMLElement | null>(null)
   const enConfig = CONFIG.some(t => loc.pathname.startsWith(t))

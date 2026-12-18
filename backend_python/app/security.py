@@ -80,6 +80,8 @@ def usuario_actual(token: str = Depends(oauth2)) -> dict:
         u = {"id": p["sub"], "nombre": p["nombre"]}
     except (JWTError, KeyError):
         raise HTTPException(401, "Token invalido")
+    if p.get("tipo") == "proveedor" or str(p["sub"]).startswith("prov:"):       # cuentas de proveedor: nunca entran a nada del personal (su portal es /api/proveedor/*)
+        raise HTTPException(403, "Tu cuenta de proveedor no tiene acceso a esta funcion")
     if not activo_en_app(u["id"]):
         raise HTTPException(401, "Tu usuario esta inactivo o no tiene acceso a esta aplicacion")
     if not activo_en_reloj(u["id"]):
@@ -114,6 +116,7 @@ PERMISOS = [
     ("correr_motor", "Correr motor, ETL y pipeline completo", "Operar"),
     ("sincronizar_siesa", "Traer tiendas e items desde Siesa", "Operar"),
     ("admin_usuarios", "Administrar usuarios y perfiles", "Administrar"),
+    ("admin_proveedores", "Administrar los usuarios proveedor (crear, asignar laboratorios, restablecer claves, correo y registro de accesos)", "Administrar"),
     ("ver_log", "Ver el log de operaciones (motor, ETL, cargas, planos)", "Administrar"),
     ("ver_diagnostico", "Diagnóstico: consultas, tiempos, consultas en curso y estado de la base", "Administrar"),
 ]

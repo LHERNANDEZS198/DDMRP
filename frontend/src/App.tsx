@@ -1,7 +1,7 @@
 import { ReactElement, Suspense, lazy, useEffect, useState } from 'react'
 import { Route, Routes, Navigate } from 'react-router-dom'
 import { Box, Button, CircularProgress, Typography } from '@mui/material'
-import { api, hasToken, logout } from './api'
+import { api, hasToken, logout, esProveedor } from './api'
 import Login from './Login'
 import Shell from './Shell'
 import { EmpresaProvider } from './Empresa'
@@ -32,6 +32,10 @@ import SaludInventario from './pages/Salud'
 import Tienda from './pages/Tienda'
 import Apertura from './pages/Apertura'
 import ReportesAbastecimiento from './pages/ReportesAbastecimiento'
+import Proveedores from './pages/Proveedores'
+// el portal de proveedores va en su propio paquete: el personal no lo descarga y el proveedor no descarga nada del personal
+const ProveedorApp = lazy(() => import('./pages/proveedor/ProveedorApp'))
+const RestablecerClave = lazy(() => import('./pages/proveedor/RestablecerClave'))
 import { SaludProvider } from './Salud'
 import { Yo, YoCtx, useYo } from './Yo'
 
@@ -60,6 +64,7 @@ export const PANTALLAS = [
   { to: '/compras/maestros', req: ['ver_compras', 'cargar_maestros_compras'] },
   { to: '/compras/reglas', req: ['ver_compras', 'cargar_maestros_compras', 'editar_reglas_compras'] },
   { to: '/usuarios', req: ['admin_usuarios'] },
+  { to: '/proveedores', req: ['admin_proveedores'] },
   { to: '/solicitudes', req: ['solicitar_cambios', 'aprobar_cambios', 'aprobar_compras'] },
   { to: '/log', req: ['ver_log'] },
   { to: '/diagnostico', req: ['ver_diagnostico'] },
@@ -87,8 +92,11 @@ function Inicio() {
 export default function App() {
   const [ok, setOk] = useState(hasToken())
   const [yo, setYo] = useState<Yo | null>(null)
-  useEffect(() => { if (ok) api('/auth/me').then(setYo).catch(() => {}) }, [ok])
+  useEffect(() => { if (ok && !esProveedor()) api('/auth/me').then(setYo).catch(() => {}) }, [ok])
+  const cargandoPortal = <Box sx={{ display: 'grid', placeItems: 'center', height: '100vh' }}><CircularProgress /></Box>
+  if (location.pathname === '/restablecer-clave') return <Suspense fallback={cargandoPortal}><RestablecerClave /></Suspense>      // enlace del correo: pantalla publica
   if (!ok) return <Login onOk={() => setOk(true)} />
+  if (esProveedor()) return <Suspense fallback={cargandoPortal}><ProveedorApp /></Suspense>      // cuenta de proveedor: su portal, sin el menu ni los contextos del personal
   if (!yo) return <Box sx={{ display: 'grid', placeItems: 'center', height: '100vh' }}><CircularProgress /></Box>
   return (
     <YoCtx.Provider value={yo}>
@@ -120,6 +128,7 @@ export default function App() {
           <Route path="/compras/reportes/indicadores" element={<Req to="/compras/reportes/indicadores"><ReporteIndicadores /></Req>} />
           <Route path="/compras/necesidades" element={<Req to="/compras/necesidades"><Necesidades /></Req>} />
           <Route path="/compras/maestros" element={<Req to="/compras/maestros"><Config key="compras" grupo="compras" /></Req>} />
+          <Route path="/proveedores" element={<Req to="/proveedores"><Proveedores /></Req>} />
           <Route path="/usuarios" element={<Req to="/usuarios"><Usuarios /></Req>} />
           <Route path="/solicitudes" element={<Req to="/solicitudes"><Solicitudes /></Req>} />
           <Route path="/log" element={<Req to="/log"><Log /></Req>} />

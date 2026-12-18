@@ -10,8 +10,8 @@ from .bitacora import cerrar_huerfanas
 from .progreso import Ocupado
 from .orchestrator import revisar_pipeline
 from .etl.reportes_compras import revisar_reportes
-from .routers import auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento
-from . import consultas
+from .routers import proveedor, proveedores_admin, auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento
+from . import consultas, proveedores as prov_core
 
 logging.basicConfig(level=logging.INFO)
 
@@ -19,6 +19,7 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     asegurar_esquema()
+    prov_core.asegurar_esquema()
     cerrar_huerfanas()
     consultas.arrancar()
     sch = BackgroundScheduler(timezone="America/Bogota")
@@ -78,7 +79,10 @@ async def _renovar_sesion(request: Request, call_next):
         if resp.status_code < 400 and ruta.startswith("/api") and not ruta.endswith("/auth/login"):
             tok = request.headers.get("authorization", "").split(" ", 1)[-1]
             p = jwt.decode(tok, settings.jwt_secret, algorithms=["HS256"]) if tok else None
-            if p and not str(p["sub"]).startswith("prueba:") and p["exp"] - time.time() < settings.jwt_expire_minutes * 30:
+            if p and p.get("tipo") == "proveedor":       # proveedor: sesion corta que se renueva con la actividad; la vista previa de un administrador no se renueva
+                if not p.get("vp") and p["exp"] - time.time() < prov_core.MINUTOS_SESION * 30:
+                    resp.headers["X-Nuevo-Token"] = prov_core.crear_token(int(str(p["sub"])[len(prov_core.PREFIJO):]), p["nombre"])
+            elif p and not str(p["sub"]).startswith("prueba:") and p["exp"] - time.time() < settings.jwt_expire_minutes * 30:
                 from .security import crear_token
                 resp.headers["X-Nuevo-Token"] = crear_token({"id": p["sub"], "nombre": p["nombre"]})
     except Exception:       # noqa: BLE001  token invalido o vencido: lo dice usuario_actual, aqui no se hace nada
@@ -86,7 +90,10 @@ async def _renovar_sesion(request: Request, call_next):
     return resp
 
 
-for r in (auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento):
+app.middleware("http")(prov_core.acotar_proveedor)       # el ultimo que se agrega es el mas externo: corre antes que todo lo demas
+
+
+for r in (proveedor, proveedores_admin, auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento):
     app.include_router(r.router, prefix="/api")
 
 

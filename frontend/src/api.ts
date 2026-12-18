@@ -158,3 +158,23 @@ export const marcarRestaurar = () => { try { sessionStorage.setItem('ddmrp_resta
 export const restaurarPendiente = () => { try { return Date.now() - Number(sessionStorage.getItem('ddmrp_restaurar') || 0) < 30000 } catch { return false } }
 export const guardarEstado = (k: string, v: unknown) => { try { sessionStorage.setItem('ddmrp_est_' + k, JSON.stringify(v)) } catch { /* sin almacenamiento */ } }
 export const leerEstado = <T,>(k: string): T | null => { try { if (!restaurarPendiente()) return null; const r = sessionStorage.getItem('ddmrp_est_' + k); return r ? JSON.parse(r) as T : null } catch { return null } }
+
+// ---------- cuentas de PROVEEDOR ----------
+/** El token firmado lleva tipo=proveedor: solo sirve para elegir que pantalla mostrar (el servidor valida cada llamada y encierra a estas cuentas en /api/proveedor/*). */
+export const esProveedor = () => { try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).tipo === 'proveedor' } catch { return false } }
+export async function loginProveedor(usuario: string, clave: string) {
+  const r = await fetch('/api/proveedor/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usuario, clave }) })
+  if (r.status === 401) throw new Error('Usuario o clave incorrectos')
+  if (!r.ok) throw new Error(await errorDe(r))
+  const j = await r.json(); setToken(j.access_token); localStorage.setItem('user', j.usuario)
+}
+/** Un administrador entra al portal como ese proveedor (vista previa de 30 min, solo lectura). */
+export async function verComoProveedor(id: number) {
+  const r = await api('/proveedores-admin/' + id + '/ver-como', { method: 'POST' })
+  if (!enPrueba()) { localStorage.setItem('token_admin', token); localStorage.setItem('user_admin', getUser()) }
+  setToken(r.access_token); localStorage.setItem('user', r.usuario); location.href = '/'
+}
+export function volverDeProveedor() {
+  setToken(localStorage.getItem('token_admin') || ''); localStorage.setItem('user', localStorage.getItem('user_admin') || '')
+  localStorage.removeItem('token_admin'); localStorage.removeItem('user_admin'); location.href = '/proveedores'
+}
