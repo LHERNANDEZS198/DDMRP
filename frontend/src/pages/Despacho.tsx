@@ -46,6 +46,7 @@ const cols: ColDef[] = [
   { field: 'tog_aj', headerName: 'TOG aj.', type: 'numericColumn', width: 130 },
   { field: 'unidad_despacho', headerName: 'Und. desp.', type: 'numericColumn', width: 130 },
   { field: 'vectorizacion', headerName: 'Vectorización', type: 'numericColumn', width: 130 },
+  { field: 'condenado', headerName: 'NxP', width: 80, valueFormatter: p => p.value ? 'NxP' : '', headerTooltip: 'Referencia condenada (NxP) en esta tienda: no se despacha aunque tenga vectorización o necesidad. Quita la condena en Maestros → Condenados.' },
   { field: 'cantidad_necesaria', headerName: 'Necesario', type: 'numericColumn', width: 130 },
   { field: 'stock_cedi', headerName: 'CEDI antes', type: 'numericColumn', width: 130 , headerTooltip: 'Stock del CEDI de la empresa para este ítem (menos la reserva), antes de repartir', valueFormatter: p => p.value == null ? '' : Math.round(p.value).toLocaleString() },
   { field: 'cantidad_sugerida', headerName: 'Asignado', type: 'numericColumn', width: 130,
@@ -81,6 +82,7 @@ export default function Despacho() {
   const [fTexto, setFTexto] = useState(''); const [fLab, setFLab] = useState(''); const [fZona, setFZona] = useState(''); const [fLim, setFLim] = useState(false)   // apagado por defecto: ver todo lo que se enviará (marcarlo deja solo lo que el CEDI no alcanzó a cubrir)
   const [fTienda, setFTienda] = useState<string | null>(null)   // ver el detalle de los items de una sola tienda
   const [fSin, setFSin] = useState(false)   // trae del servidor TAMBIEN lo que no necesita nada (consulta pesada): para ver items cubiertos por inventario o transito
+  const [fCond, setFCond] = useState(false)   // solo las referencias condenadas (NxP) que traen vectorización: el motor las deja en 0
   const [fCero, setFCero] = useState(false)   // filas con 0 a enviar: ocultas por defecto (a la tienda no le llega nada)
   const [porTienda, setPorTienda] = useState(false)
   const [bajandoAud, setBajandoAud] = useState(false)
@@ -101,6 +103,8 @@ export default function Despacho() {
   const setDia = (v: string) => cambiarCorrida(() => ({ dia: v }))
   const setFiltrar = (v: boolean) => cambiarCorrida(() => ({ filtrar: v }))
   const setTiendas = (v: string[] | ((t: string[]) => string[])) => cambiarCorrida(c => ({ tiendas: typeof v === 'function' ? v(c.tiendas) : v }))
+  const { datos: condD } = useConsulta<any>(['despacho-condenados', empresa, filtrar, tiendas.join(',')],
+    empresa ? '/despacho/condenados?empresa=' + empresa + (filtrar ? '&bodegas=' + encodeURIComponent(tiendas.join(',') || '-') : '') : null)
   const [nueva, setNueva] = useState('')
   const { datos: diasD } = useConsulta<{ dias: { dia: number; bodegas: string[] }[]; bodegas: string[]; empresa_de?: Record<string, string> }>(['despacho-dias', empresa], '/despacho/dias?empresa=' + empresa)
   const dias = diasD?.dias ?? DIAS0; const todasBod = diasD?.bodegas ?? BOD0; const empDe = diasD?.empresa_de ?? EMPDE0
@@ -118,11 +122,11 @@ export default function Despacho() {
   const cargar = () => {
     const n = ++peticion.current
     if (!empresa) { setRows([]); setCargando(false); return Promise.resolve() }
-    return api('/despacho/matriz?empresa=' + empresa + '&estado=' + ver + (fSin ? '&sin_necesidad=true' : '') + (filtrar ? '&bodegas=' + encodeURIComponent(tiendas.join(',') || '-') : ''))
+    return api('/despacho/matriz?empresa=' + empresa + '&estado=' + ver + (fSin ? '&sin_necesidad=true' : '') + (fCond ? '&solo_condenados=true' : '') + (filtrar ? '&bodegas=' + encodeURIComponent(tiendas.join(',') || '-') : ''))
       .then(r => { if (n === peticion.current) setRows(r) })
       .finally(() => { if (n === peticion.current) setCargando(false) })
   }
-  useEffect(() => { setRows([]); setCargando(true); cargar() }, [filtrar, tiendas.join(','), ver, empresa, fSin])
+  useEffect(() => { setRows([]); setCargando(true); cargar() }, [filtrar, tiendas.join(','), ver, empresa, fSin, fCond])
   const { opc: opcFiltros } = useControlFiltros({})
   const nombres = useMemo<Record<string, string>>(() => Object.fromEntries((opcFiltros.tiendas ?? []).map((t: any) => [t.bodega_id, t.nombre ?? ''])), [opcFiltros])   // código de tienda -> nombre (Éxito Envigado…)
   const tiendasEnFilas = useMemo(() => [...new Set(rows.map(r => r.bodega_id).filter(Boolean))].sort() as string[], [rows])
@@ -132,8 +136,8 @@ export default function Despacho() {
   const vista = useMemo(() => {
     const t = fTexto.trim().toLowerCase()
     return rows.filter(r => (!t || `${r.producto_id} ${r.descripcion ?? ''} ${r.bodega_id}`.toLowerCase().includes(t)) && (!fLab || r.categoria === fLab) && (!fTienda || r.bodega_id === fTienda)
-      && (!fZona || r.zona === fZona) && (!fLim || r.limitado) && (fCero || fSin || fLim || unidades(r) > 0))   // 'solo limitadas' muestra tambien las de 0: son justo las que el CEDI no alcanzo a cubrir
-  }, [rows, fTexto, fLab, fTienda, fZona, fLim, fCero])
+      && (!fZona || r.zona === fZona) && (!fLim || r.limitado) && (fCero || fSin || fLim || fCond || unidades(r) > 0))   // 'solo limitadas' muestra tambien las de 0: son justo las que el CEDI no alcanzo a cubrir
+  }, [rows, fTexto, fLab, fTienda, fZona, fLim, fCero, fCond])
   // 'uds sugeridas' = lo que pedia el buffer (Necesario), INCLUYENDO las filas con 0 a enviar (justo las que el CEDI no pudo cubrir y estan ocultas): con los mismos filtros, menos el de "enviar en 0"
   const necesarioTot = useMemo(() => {
     const t = fTexto.trim().toLowerCase()
@@ -293,6 +297,14 @@ export default function Despacho() {
         <Alert severity="warning" sx={{ py: 0 }}>
           {textoCedi}
         </Alert>)}
+      {(condD?.n > 0 || fCond) && (
+        <Alert severity="warning" sx={{ py: 0 }}
+          action={<Button color="inherit" size="small" onClick={() => setFCond(v => !v)}>{fCond ? 'Volver a la matriz' : 'Ver solo esas'}</Button>}>
+          {condD?.n > 0
+            ? <>{condD.n} referencia{condD.n === 1 ? '' : 's'} con vectorización {condD.n === 1 ? 'está condenada' : 'están condenadas'} (NxP) en {condD.tiendas} tienda{condD.tiendas === 1 ? '' : 's'} y por eso <b>no se despacha{condD.n === 1 ? '' : 'n'}</b>
+              {condD.ejemplos?.length ? ` (ej. ${condD.ejemplos.map((e: any) => `${e.producto_id} en ${e.bodega_id}`).join(', ')}${condD.n > condD.ejemplos.length ? ', …' : ''})` : ''}. Para despacharlas quita la condena en Maestros → Condenados y corre el motor.</>
+            : 'Ya no hay referencias condenadas con vectorización en esta corrida.'}
+        </Alert>)}
       {cedi && cedi.con_costos === 0 && <Alert severity="warning" sx={{ py: 0 }}>Aún no hay costos de Siesa: corre el ETL (o el pipeline) para traerlos. Mientras tanto el valor del despacho queda en $0 y no se aplica el mínimo por tienda.</Alert>}
       <Paper variant="outlined" sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
         <TextField select size="small" label="Ver" value={ver} onChange={e => setVer(e.target.value as any)} sx={{ minWidth: 130 }}>
@@ -365,7 +377,7 @@ export default function Despacho() {
       <Box className="ag-theme-quartz" sx={{ flex: 1, minHeight: 300, display: porTienda ? 'none' : 'block' }}>
         {!empresa && <Alert severity="warning" sx={{ mb: 1 }}>El despacho se trabaja de a una empresa: elige Funat o Stores en la barra de arriba (cada una tiene su CEDI y su plano).</Alert>}
         <Tabla cargando={cargando} textoCargando="Cargando la matriz…" vacio="No hay filas con este filtro" rowData={vista} columnDefs={ayudar(cols)} tooltipShowDelay={300} rowSelection="multiple" rowBuffer={20}
-          getRowStyle={(p: any): any => bajoMin.has(p.data?.bodega_id) ? { color: '#9e9e9e', background: 'rgba(158,158,158,0.12)' } : p.data?.rit_dias != null ? { background: 'rgba(239,108,0,0.14)' } : undefined}
+          getRowStyle={(p: any): any => p.data?.condenado ? { background: 'rgba(123,31,162,0.16)', color: '#6a1b9a', fontWeight: 600 } : bajoMin.has(p.data?.bodega_id) ? { color: '#9e9e9e', background: 'rgba(158,158,158,0.12)' } : p.data?.rit_dias != null ? { background: 'rgba(239,108,0,0.14)' } : undefined}
           context={{ aprobar: pAprobar }} onCellValueChanged={() => setEdiciones(n => n + 1)} onGridReady={e => setGrid(e.api)} defaultColDef={{ resizable: true, sortable: true }} />
       </Box>
       <GuiaDespacho abierta={guia} cerrar={() => setGuia(false)} />

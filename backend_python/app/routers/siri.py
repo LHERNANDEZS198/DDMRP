@@ -30,7 +30,12 @@ SI_NO = [{"valor": 1, "label": "Sí"}, {"valor": 0, "label": "No"}]
 REGLAS = [
     dict(grupo="Sobrestock", clave="pct_sobrestock_tog", titulo="Colchón que se queda en la tienda de origen (% del TOG)", defecto=0.15, min=0, max=1,
          ayuda="Del exceso sobre el TOG ajustado, la tienda que envía se queda con este % del TOG como colchón (0,15 = 15 %). Lo que pasa de ahí es lo que se puede trasladar. "
-               "El mismo % es el tope de lo que una tienda puede recibir: TOG (o ADU si es mayor) × (1 + %)."),
+               "El mismo % es el tope de lo que una tienda puede recibir: TOG ajustado × (1 + %) (mira la regla siguiente si quieres que el ADU lo suba)."),
+    dict(grupo="Sobrestock", clave="tope_destino_usa_adu", titulo="Tope de lo que recibe una tienda", defecto=0, opciones=[
+         {"valor": 0, "label": "TOG ajustado × (1 + %): una tienda nunca queda por encima"},
+         {"valor": 1, "label": "El mayor entre TOG y ADU × (1 + %): deja pasar el TOG cuando el ADU lo supera"}],
+         ayuda="Hasta dónde se le puede mandar a una tienda destino. Con la primera opción (la regla de compras) el tope es siempre el TOG ajustado más el colchón, aunque el ADU mensual sea mayor que el TOG. "
+               "Con la segunda, si el ADU supera el TOG el tope se calcula sobre el ADU y la tienda puede quedar muy por encima de su TOG. Una referencia sin TOG no recibe con la primera opción."),
     dict(grupo="Sobrestock", clave="usar_flujo_neto", titulo="Contar el tránsito (flujo neto)", defecto=1, opciones=[
          {"valor": 1, "label": "Sí: inventario + tránsito (no se le manda a quien ya tiene producto en camino)"}, {"valor": 0, "label": "No: solo inventario físico"}],
          ayuda="Con qué se mide lo que tiene cada tienda frente a su TOG, tanto para el exceso del origen como para el cupo del destino. Lo que se puede extraer nunca pasa del inventario físico."),

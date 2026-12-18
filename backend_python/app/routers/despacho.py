@@ -35,7 +35,7 @@ def dias(empresa: str | None = None, user=Depends(requiere("ver_despacho"))):
 
 @router.get("/matriz")
 def matriz(empresa: str, bodega_id: str | None = None, bodegas: str | None = None, solo_pendientes: bool = True,
-           estado: str | None = None, sin_necesidad: bool = False, user=Depends(requiere("ver_despacho"))):
+           estado: str | None = None, sin_necesidad: bool = False, solo_condenados: bool = False, user=Depends(requiere("ver_despacho"))):
     """empresa (05 o 21) es obligatoria: cada empresa tiene su CEDI y su matriz. bodegas = lista separada por comas (las tiendas
     elegidas para la corrida del dia). No se sugieren los items sin stock en el CEDI ni los laboratorios sin envio."""
     if empresa not in ("05", "21"):
@@ -44,7 +44,9 @@ def matriz(empresa: str, bodega_id: str | None = None, bodegas: str | None = Non
     if perm and empresa not in perm:
         raise HTTPException(403, f"Tu usuario no tiene asignada la empresa {empresa}")
     w, p = filtro_sql_permisos(user)
-    f = f"s.ejecucion_id = {ULTIMA} AND s.empresa = :emp {'' if sin_necesidad else 'AND (s.cantidad_sugerida > 0 OR s.cantidad_necesaria > 0)'} AND {w} AND {CON_CEDI} AND {SIN_ENVIO} AND {ACTIVO}"
+    # solo_condenados: unicamente las filas condenadas (NxP) que ademas traen vectorizacion > 0 (se contradicen: el motor las deja en 0)
+    cant = "AND s.condenado AND s.vectorizacion > 0" if solo_condenados else ('' if sin_necesidad else 'AND (s.cantidad_sugerida > 0 OR s.cantidad_necesaria > 0)')
+    f = f"s.ejecucion_id = {ULTIMA} AND s.empresa = :emp {cant} AND {w} AND {CON_CEDI} AND {SIN_ENVIO} AND {ACTIVO}"
     p["emp"] = empresa
     if bodega_id: f += " AND s.bodega_id=:b"; p["b"] = bodega_id
     if bodegas: f += " AND s.bodega_id = ANY(:bs)"; p["bs"] = [x.strip() for x in bodegas.split(",") if x.strip()]
@@ -55,7 +57,7 @@ def matriz(empresa: str, bodega_id: str | None = None, bodegas: str | None = Non
     sql = f"""SELECT s.ejecucion_id, s.empresa, s.producto_id, mi.descripcion, mi.categoria, s.bodega_id, s.zona::text zona,
                      s.inventario, s.en_transito, s.flujo_neto, s.tor, s.toy_aj, s.tog_aj, s.adu::float8 adu, s.unidad_despacho,
                      s.vectorizacion, s.cantidad_sugerida::float8 cantidad_sugerida, s.cantidad_aprobada, s.estado::text estado, s.cantidad_necesaria::float8 cantidad_necesaria, s.stock_cedi::float8 stock_cedi,
-                     ci.costo::float8 AS costo, s.regla_objetivo, tc.clase AS clase_tienda,
+                     ci.costo::float8 AS costo, s.regla_objetivo, tc.clase AS clase_tienda, s.condenado,
                      (SELECT max(current_date - r.fecha) FROM ddmrp.rit_alerta r WHERE r.empresa = s.empresa AND r.producto_id = s.producto_id AND r.bodega_id = s.bodega_id) AS rit_dias,
                      (SELECT string_agg(split_part(r.documento, '-', 2) || '-' || split_part(r.documento, '-', 3) || ' (' || (current_date - r.fecha) || ' d, ' || round(r.saldo) || ' u)', ', ') FROM ddmrp.rit_alerta r WHERE r.empresa = s.empresa AND r.producto_id = s.producto_id AND r.bodega_id = s.bodega_id) AS rit_detalle
               FROM ddmrp.sugerencias_envio s LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = s.empresa AND mi.producto_id = s.producto_id
@@ -87,6 +89,26 @@ def matriz(empresa: str, bodega_id: str | None = None, bodegas: str | None = Non
             f["cantidad_necesaria"] = float(f["cantidad_necesaria"] if f["cantidad_necesaria"] is not None else f["cantidad_sugerida"])
             f["limitado"] = f["cantidad_sugerida"] + 1e-9 < f["cantidad_necesaria"]
         return filas
+
+
+@router.get("/condenados")
+def condenados(empresa: str, bodegas: str | None = None, user=Depends(requiere("ver_despacho"))):
+    """Referencias CONDENADAS (NxP) en una tienda que ademas traen vectorizacion > 0: el motor las deja en 0 y no se despachan. La matriz las avisa
+    (y con solo_condenados=true las lista). Mismos filtros que la matriz: ultima corrida, permisos, items activos, laboratorios con envio, stock en el CEDI y, si se
+    pasa `bodegas`, solo las tiendas de la corrida."""
+    if empresa not in ("05", "21"):
+        raise HTTPException(400, "Elige la empresa (05 o 21)")
+    perm = empresas_permitidas(user["id"])
+    if perm and empresa not in perm:
+        raise HTTPException(403, f"Tu usuario no tiene asignada la empresa {empresa}")
+    w, p = filtro_sql_permisos(user)
+    p["emp"] = empresa
+    f = f"s.ejecucion_id = {ULTIMA} AND s.empresa = :emp AND s.estado = 'PENDIENTE' AND s.condenado AND s.vectorizacion > 0 AND {w} AND {CON_CEDI} AND {SIN_ENVIO} AND {ACTIVO}"
+    if bodegas:
+        f += " AND s.bodega_id = ANY(:bs)"; p["bs"] = [x.strip() for x in bodegas.split(",") if x.strip()]
+    with pg.connect() as c:
+        filas = c.execute(text(f"SELECT s.bodega_id, s.producto_id FROM ddmrp.sugerencias_envio s WHERE {f} ORDER BY s.bodega_id, s.producto_id"), p).all()
+    return {"n": len(filas), "tiendas": len({b for b, _ in filas}), "ejemplos": [{"bodega_id": b, "producto_id": i} for b, i in filas[:5]]}
 
 
 @router.get("/cedi")

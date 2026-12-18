@@ -99,7 +99,7 @@ function ComoFunciona() {
         <Typography component="ol" variant="body2">
           <li><b>Exceso:</b> lo que una tienda tiene por encima de su TOG. Se queda con un colchón (15 % del TOG por defecto) y el resto es lo que puede enviar, nunca más que su inventario físico.</li>
           <li><b>Protecciones:</b> no salen las referencias en <b>promoción</b> ni los <b>productos nuevos</b> en la tienda (entraron en los últimos 3 meses y la tienda no los vendía antes).</li>
-          <li><b>Quién recibe:</b> tiendas activas que <b>venden</b> la referencia (mínimo 1 und/mes) y están por debajo de su tope: TOG (o ADU si es mayor) + 15 %. Cuenta inventario + tránsito, para no mandarle a quien ya tiene producto en camino.</li>
+          <li><b>Quién recibe:</b> tiendas activas que <b>venden</b> la referencia (mínimo 1 und/mes) y están por debajo de su tope: TOG ajustado + 15 % (nunca queda por encima; en «Reglas SIRI» se puede dejar que el ADU lo suba). Cuenta inventario + tránsito, para no mandarle a quien ya tiene producto en camino.</li>
           <li><b>Rutas:</b> una ruta tienda → tienda solo se abre si lo que lleva vale más de <b>$350.000</b>. Prioriza destinos locales (&lt; 35 km), luego regionales (hasta 180 km) y luego nacionales. Con la ruta abierta, le suma referencias pequeñas aunque solas no alcancen ese valor (consolidado).</li>
           <li><b>Lo que sobra:</b> se propone devolver al CEDI o se reporta como «sin destino», según la regla.</li>
         </Typography>

@@ -885,6 +885,17 @@ def _importar_(nombre: str, d: dict, filas: list[dict], modo: str, user, omitir:
             c.execute(text("INSERT INTO ddmrp.item_condenado (empresa, bodega_id, producto_id, motivo) SELECT * FROM unnest(CAST(:e AS text[]), CAST(:b AS text[]), CAST(:p AS text[]), CAST(:m AS text[])) "
                            "ON CONFLICT (empresa, producto_id, bodega_id) DO NOTHING"),
                       {"e": [x[0] for x in cond_nxp], "b": [x[1] for x in cond_nxp], "p": [x[2] for x in cond_nxp], "m": ["NxP (carga de vectorizacion)"] * len(cond_nxp)})
+        if d.get("nxp"):   # vectorizacion > 0 sobre una referencia ya condenada (NxP) en esa tienda o en todas ('*'): el motor la deja en 0 y no se despacha
+            con_vect = [(f.get("empresa"), f[d["bodega"]], f[d["producto"]]) for f in filas
+                        if isinstance(f.get("vectorizacion"), (int, float)) and f["vectorizacion"] > 0 and f.get("empresa")]
+            if con_vect:
+                cond = c.execute(text("SELECT k.b, k.p FROM unnest(CAST(:e AS text[]), CAST(:b AS text[]), CAST(:p AS text[])) AS k(e, b, p) "
+                                      "JOIN ddmrp.item_condenado cd ON cd.empresa = k.e AND cd.producto_id = k.p AND cd.bodega_id IN (k.b, '*') ORDER BY k.b, k.p"),
+                                 {"e": [x[0] for x in con_vect], "b": [x[1] for x in con_vect], "p": [x[2] for x in con_vect]}).all()
+                if cond:
+                    ej = ", ".join(f"{p} en {b}" for b, p in cond[:5])
+                    avisos.append(f"{len(cond)} filas con vectorización > 0 están CONDENADAS (NxP) y NO se despacharán (ej. {ej}{', …' if len(cond) > 5 else ''}). "
+                                  "La vectorización no tiene efecto mientras el ítem siga condenado: quita la condena en el maestro «Condenados» o carga NxP en vez de un número.")
         c.execute(text("INSERT INTO ddmrp.config_audit (tabla, llave, campo, valor_anterior, valor_nuevo, usuario) "
                        "VALUES (:t, '*', :m, NULL, :n, :u)"),
                   {"t": nombre, "m": "carga_" + modo, "n": f"{len(filas)} filas ({creadas} nuevas)", "u": user["nombre"]})

@@ -9,7 +9,8 @@
 //!              retenido = TOG * (1 + alpha); extraible = max(0, base - retenido) (sin TOG: exceso_bruto - exceso_bruto * alpha),
 //!              nunca mas que el inventario fisico.
 //!     Destino: activo, con venta demostrada (max(ADU, venta promedio mes) >= min_venta; en modo descontinuados > 0),
-//!              tope = round(max(TOG, round(ADU)) * (1 + alpha)); cupo = tope - base si base < tope.
+//!              tope = round(TOG * (1 + alpha)); cupo = tope - base si base < tope. Con `tope_usa_adu` (apagado por defecto) el tope parte del
+//!              mayor entre TOG y ADU: round(max(TOG, round(ADU)) * (1 + alpha)).
 //!  B. Protecciones (solo en modo estandar): promocion activa (bloqueo total) y periodo de gracia de productos nuevos
 //!     (antiguedad <= meses_gracia y sin historico: ADU <= 0 o venta <= 0 o TOG <= 0).
 //!  C. Rutas consolidadas: por tienda origen (de mayor a menor valor en exceso) se abren rutas cuyo valor consolidado supere
@@ -59,6 +60,7 @@ pub struct Config {
     pub umbral_desc: f64,
     pub fallback_cedi: bool,      // true: lo que nadie recibe se propone de retorno al CEDI; false: solo se reporta
     pub usar_flujo_neto: bool,    // inventario + transito en origen y destino
+    pub tope_usa_adu: bool,       // true: el tope del destino sube al ADU si es mayor que el TOG; false (defecto): tope = TOG ajustado * (1 + alpha)
     pub km_local: f64,
     pub km_regional: f64,
     pub paso_km: f64,             // desempate por distancia dentro de un mismo nivel (cubetas de N km)
@@ -68,7 +70,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             alpha: 0.15, meses_gracia: 3.0, nuevo_sin_venta_previa: true, proteger_promos: true, umbral_flete: 350_000.0, max_dist_km: 2000.0, min_venta: 1.0,
-            modo_desc: false, vaciar_origen: true, flex_flete: true, umbral_desc: 0.0, fallback_cedi: true, usar_flujo_neto: true,
+            modo_desc: false, vaciar_origen: true, flex_flete: true, umbral_desc: 0.0, fallback_cedi: true, usar_flujo_neto: true, tope_usa_adu: false,
             km_local: 35.0, km_regional: 180.0, paso_km: 25.0,
         }
     }
@@ -276,7 +278,7 @@ pub fn calcular_lineas(lineas: &[Linea], tiendas: &[Tienda], c: &Config) -> (Vec
 
         let oportunidad = l.adu.max(l.venta_mes);
         let tiene_venta = if c.modo_desc { oportunidad > 0.0 } else { oportunidad >= c.min_venta };
-        let tog_ef = tog.max(rnd(l.adu));
+        let tog_ef = if c.tope_usa_adu { tog.max(rnd(l.adu)) } else { tog };
         let tope = rnd(tog_ef as f64 * (1.0 + c.alpha));
         let cupo = if t.activa && t.puede_destino && !l.condenado && tiene_venta && base < tope { tope - base } else { 0 };
         out.push(Calculo { base, exceso_bruto, retenido, extraible, redistribuible, tope_destino: tope, tiene_venta, cupo });
@@ -607,7 +609,7 @@ mod tests {
         let t = vec![tienda("A", 6.2, -75.6), tienda("B", 6.21, -75.6), tienda("C", 6.22, -75.6)];
         let s = vec![Sku { id: "001".into(), costo: 100_000.0 }];
         let l = vec![linea(0, 0, 80.0, 20.0, 5.0), linea(1, 0, 2.0, 20.0, 10.0), linea(2, 0, 0.0, 10.0, 30.0)];
-        let c = cfg();
+        let c = Config { tope_usa_adu: true, ..cfg() };   // opcion encendida: el tope parte del ADU cuando es mayor que el TOG
         let (calc, _) = calcular_lineas(&l, &t, &c);
         assert_eq!(calc[0].exceso_bruto, 60);
         assert_eq!(calc[0].retenido, 3);
@@ -620,6 +622,28 @@ mod tests {
         assert_eq!(recibe(2), 34);
         let cedi: i64 = r.traslados.iter().filter(|x| x.tipo == Tipo::Cedi).map(|x| x.unidades).sum();
         assert_eq!(cedi, 2);
+    }
+
+    /// Regla de compras: el destino nunca queda por encima de TOG ajustado x 1,15, aunque el ADU sea mayor (caso SV041 / 192013: TOG 26, ADU 81, base 54).
+    #[test]
+    fn tope_destino_solo_sobre_el_tog() {
+        let t = vec![tienda("A", 6.2, -75.6), tienda("B", 6.21, -75.6), tienda("C", 6.22, -75.6)];
+        let s = vec![Sku { id: "001".into(), costo: 100_000.0 }];
+        let l = vec![linea(0, 0, 200.0, 20.0, 5.0), linea(1, 0, 54.0, 26.0, 81.0), linea(2, 0, 0.0, 10.0, 30.0)];
+        let c = cfg();   // por defecto el ADU no sube el tope
+        let (calc, _) = calcular_lineas(&l, &t, &c);
+        assert_eq!(calc[1].tope_destino, rnd(26.0 * 1.15));   // 30
+        assert_eq!(calc[1].cupo, 0);                           // ya esta en 54, sobre el tope: no recibe nada
+        assert_eq!(calc[2].tope_destino, rnd(10.0 * 1.15));   // 12, no 35 (ADU 30)
+        let r = redistribuir(&l, &t, &s, &c);
+        let recibe = |d: usize| r.traslados.iter().filter(|x| x.destino == Some(d)).map(|x| x.unidades).sum::<i64>();
+        assert_eq!(recibe(1), 0);
+        assert!(recibe(2) <= rnd(10.0 * 1.15));
+        // con la opcion encendida se recupera el comportamiento anterior (tope sobre el ADU)
+        let c2 = Config { tope_usa_adu: true, ..cfg() };
+        let (calc2, _) = calcular_lineas(&l, &t, &c2);
+        assert_eq!(calc2[1].tope_destino, rnd(81.0 * 1.15));  // 93
+        assert!(calc2[1].cupo > 0);
     }
 
     /// Prueba 2: producto nuevo sin historico dentro del periodo de gracia: no se extrae y queda protegido.

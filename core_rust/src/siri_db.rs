@@ -88,6 +88,7 @@ pub fn config_de(p: &Value) -> Config {
         umbral_desc: num(p, "umbral_flete_descontinuados_cop", d.umbral_desc).max(0.0),
         fallback_cedi: flag(p, "retorno_cedi", d.fallback_cedi),
         usar_flujo_neto: flag(p, "usar_flujo_neto", d.usar_flujo_neto),
+        tope_usa_adu: flag(p, "tope_destino_usa_adu", d.tope_usa_adu),
         km_local: num(p, "km_local", d.km_local),
         km_regional: num(p, "km_regional", d.km_regional),
         paso_km: num(p, "paso_km", d.paso_km),
@@ -230,5 +231,8 @@ mod tests {
         assert!(!c.fallback_cedi);
         assert_eq!(c.umbral_flete, 400_000.0);
         assert!(c.usar_flujo_neto);
+        assert!(!c.tope_usa_adu);   // por defecto el tope del destino es TOG x (1 + %), sin subirlo por el ADU
+        let p2: Value = serde_json::from_str(r#"{"tope_destino_usa_adu": 1}"#).unwrap();
+        assert!(config_de(&p2).tope_usa_adu);
     }
 }
