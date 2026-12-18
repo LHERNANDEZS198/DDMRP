@@ -37,11 +37,10 @@ function TablaSimple({ cols, filas, onFila, vacio }: { cols: Col[]; filas: any[]
     </Paper>)
 }
 
-export function Reporte({ tipo, empresa, labs }: { tipo: string; empresa: string; labs: Lab[]; verCostos?: boolean }) {
+export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; empresa: string; labs: Lab[]; verCostos?: boolean; sel: string[]; setSel: (v: string[]) => void }) {
   const conPeriodo = tipo !== 'inventario'
   const [desde, setDesde] = useState(tipo === 'consignacion' ? MES_CERRADO : MES_12)
   const [hasta, setHasta] = useState(tipo === 'consignacion' ? MES_CERRADO : MES_HOY)
-  const [sel, setSel] = useState<string[]>([])
   const [qTxt, setQTxt] = useState(''); const q = useDebouncedValue(qTxt.trim(), 500)
   const [canal, setCanal] = useState(''); const [conStock, setConStock] = useState(false); const [soloVentas, setSoloVentas] = useState(false)
   const [d, setD] = useState<any>(null); const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [bajando, setBajando] = useState(false)

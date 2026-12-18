@@ -38,6 +38,8 @@ function CambiarClave({ forzado, onListo, onCerrar }: { forzado: boolean; onList
 export default function ProveedorApp() {
   const [yo, setYo] = useState<Yo | null>(null); const [err, setErr] = useState('')
   const [emp, setEmp] = useState(''); const [tab, setTab] = useState(''); const [clave, setClave] = useState(false)
+  const [selLabs, setSelLabs] = useState<Record<string, string[]>>({})   // laboratorios elegidos por empresa; se conservan al moverse entre reportes
+  const [ver, setVer] = useState(0)   // sube al cambiar la clave: fuerza a recargar el reporte que quedo con el error 403
   const cargar = () => api('/proveedor/me').then((y: Yo) => { setYo(y); setEmp(e => e || y.empresas[0]?.empresa || ''); setTab(t => t || y.reportes[0] || '') }).catch((x: any) => setErr(x.message))
   useEffect(() => { cargar() }, [])
   if (err) return <Box sx={{ p: 4 }}><Alert severity="error" action={<Button color="inherit" onClick={logout}>Salir</Button>}>{err}</Alert></Box>
@@ -71,9 +73,9 @@ export default function ProveedorApp() {
             <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 1.5, borderBottom: 1, borderColor: 'divider' }} textColor="inherit" TabIndicatorProps={{ style: { background: VERDE } }}>
               {yo.reportes.map(r => <Tab key={r} value={r} label={NOMBRES[r] ?? r} />)}
             </Tabs>
-            {e && tab && <Reporte key={emp + tab} tipo={tab} empresa={emp} labs={e.labs} verCostos={yo.ver_costos} />}
+            {e && tab && !yo.debe_cambiar && <Reporte key={emp + tab + ver} tipo={tab} empresa={emp} labs={e.labs} verCostos={yo.ver_costos} sel={selLabs[emp] ?? []} setSel={v => setSelLabs(m => ({ ...m, [emp]: v }))} />}
           </>}
       </Box>
-      {(yo.debe_cambiar || clave) && <CambiarClave forzado={yo.debe_cambiar} onCerrar={() => setClave(false)} onListo={() => { setClave(false); cargar() }} />}
+      {(yo.debe_cambiar || clave) && <CambiarClave forzado={yo.debe_cambiar} onCerrar={() => setClave(false)} onListo={() => { setClave(false); setVer(v => v + 1); cargar() }} />}
     </Box>)
 }
