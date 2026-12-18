@@ -92,6 +92,7 @@ PERMISOS = [
     ("ver_control", "Ver Control DDMRP (foto, cambios, tendencia)", "Consultar"),
     ("ver_alertas", "Ver alertas de zona roja", "Consultar"),
     ("ver_auditoria", "Auditar el cálculo (página Auditoría) y descargarlo a Excel con fórmulas, también desde la matriz de despacho", "Consultar"),
+    ("ver_reportes_abastecimiento", "Ver los reportes de abastecimiento (despachos enviados a Siesa por semana: estados, indicadores y detalle)", "Consultar"),
     ("ver_despacho", "Ver la matriz de despacho", "Despacho"),
     ("aprobar_despacho", "Aprobar / ajustar cantidades a despachar", "Despacho"),
     ("descargar_planos", "Descargar planos de Siesa", "Despacho"),

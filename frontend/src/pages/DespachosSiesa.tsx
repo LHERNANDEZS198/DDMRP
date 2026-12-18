@@ -19,7 +19,7 @@ const ETAPA_COLOR: Record<string, 'default' | 'info' | 'warning' | 'success' | '
 const corto = (v?: string | null) => { if (!v) return ''; const f = new Date(v); return isNaN(+f) ? '' : f.toLocaleString('es-CO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) }
 const ent = (v: any) => Math.round(Number(v ?? 0)).toLocaleString('es-CO')
 
-function Progreso({ s, cargando, onActualizar }: { s: any; cargando: boolean; onActualizar: () => void }) {
+export function Progreso({ s, cargando, onActualizar }: { s: any; cargando: boolean; onActualizar: () => void }) {
   const tiendas: any[] = s?.tiendas ?? []
   if (!s) return null
   const filas = tiendas.flatMap((t: any) => t.cts.length ? t.cts.map((c: any) => ({ t, c })) : [{ t, c: null }])

@@ -36,6 +36,7 @@ export const VISTAS = [
   { grupo: 'Compras', to: '/compras/reportes/ventas', label: 'Ventas por producto', ayuda: 'Unidades, venta neta, costo y % rentabilidad por producto', req: ['ver_control_compras'] },
   { grupo: 'Compras', to: '/compras/reportes/indicadores', label: 'Indicadores de compras', ayuda: 'Por mes: GMROI, OTIF del proveedor y % de abastecimiento; dónde está el capital y qué productos no lo pagan', req: ['ver_control_compras'] },
   { grupo: 'Compras', to: '/compras/reportes/proveedor', label: 'Proveedor / PT', ayuda: 'Compras vs ventas, rentabilidad y cumplimiento (OTIF) por mes', req: ['ver_control_compras'] },
+  { grupo: 'Abastecimiento', to: '/reportes/abastecimiento', label: 'Despachos por semana', ayuda: 'Despachos enviados a Siesa: avance por semana, estados y detalle', req: ['ver_reportes_abastecimiento'] },
   { grupo: 'Análisis', to: '/dashboard', label: 'Alertas', ayuda: 'Zona roja y lo que hay que atender', req: ['ver_alertas'] },
   { grupo: 'Análisis', to: '/salud-inventario', label: 'Salud del inventario', ayuda: 'Zona de hoy × importancia del item: qué atender primero', req: ['ver_control'] },
   { grupo: 'Análisis', to: '/tienda', label: 'Por tienda', ayuda: 'Ventas, margen, inventario, GMROI y buffer de una tienda', req: ['ver_control'] },
@@ -43,7 +44,7 @@ export const VISTAS = [
   { grupo: 'Análisis', to: '/lanzamientos', label: 'Lanzamientos', ayuda: 'Items nuevos y reingresos al CEDI', req: ['ver_control'] },
 ] as { grupo: string; to: string; label: string; ayuda: string; req: string[]; compras?: boolean; cedi?: boolean }[]
 export const NAV = [
-  { to: '/control', label: 'Informes', icon: <Insights />, vistas: true, req: ['ver_control', 'ver_alertas', 'ver_control_compras'] },
+  { to: '/control', label: 'Informes', icon: <Insights />, vistas: true, req: ['ver_control', 'ver_alertas', 'ver_control_compras', 'ver_reportes_abastecimiento'] },
   { to: '/despacho', label: 'Matriz de despacho', icon: <LocalShipping />, req: ['ver_despacho'] },
   { to: '/auditoria', label: 'Auditoría', icon: <FactCheck />, req: ['ver_auditoria'] },
   { to: '/compras/necesidades', label: 'Necesidades de compra', icon: <ShoppingBasket />, req: ['ver_compras', 'gestionar_compras'] },

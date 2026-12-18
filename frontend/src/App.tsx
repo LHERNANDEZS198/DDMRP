@@ -31,6 +31,7 @@ import TableroDetalle from './pages/TableroDetalle'
 import SaludInventario from './pages/Salud'
 import Tienda from './pages/Tienda'
 import Apertura from './pages/Apertura'
+import ReportesAbastecimiento from './pages/ReportesAbastecimiento'
 import { SaludProvider } from './Salud'
 import { Yo, YoCtx, useYo } from './Yo'
 
@@ -44,6 +45,7 @@ export const PANTALLAS = [
   { to: '/dashboard', req: ['ver_alertas'] },
   { to: '/despacho', req: ['ver_despacho'] },
   { to: '/siri', req: ['ver_siri', 'correr_siri'] },
+  { to: '/reportes/abastecimiento', req: ['ver_reportes_abastecimiento'] },
   { to: '/auditoria', req: ['ver_auditoria'] },
   { to: '/motor', req: ['correr_motor'] },
   { to: '/reglas', req: ['editar_reglas', 'correr_motor'] },
@@ -103,6 +105,7 @@ export default function App() {
           <Route path="/dashboard" element={<Req to="/dashboard"><Dashboard /></Req>} />
           <Route path="/despacho" element={<Req to="/despacho"><Despacho /></Req>} />
           <Route path="/siri" element={<Req to="/siri"><Suspense fallback={<Box sx={{ p: 2 }}>Cargando SIRI…</Box>}><Siri /></Suspense></Req>} />
+          <Route path="/reportes/abastecimiento" element={<Req to="/reportes/abastecimiento"><ReportesAbastecimiento /></Req>} />
           <Route path="/auditoria" element={<Req to="/auditoria"><Auditoria /></Req>} />
           <Route path="/motor" element={<Req to="/motor"><Motor /></Req>} />
           <Route path="/reglas" element={<Req to="/reglas"><Reglas /></Req>} />
