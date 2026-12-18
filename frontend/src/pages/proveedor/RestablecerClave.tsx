@@ -27,7 +27,7 @@ export default function RestablecerClave() {
           </> : <>
             {!token && <Alert severity="error">El enlace no trae el código. Abre el enlace completo del correo.</Alert>}
             {err && <Alert severity="error">{err}</Alert>}
-            <TextField size="small" type="password" label="Clave nueva" value={n} onChange={e => setN(e.target.value)} autoComplete="new-password" helperText="Mínimo 10 caracteres, con letras y números" />
+            <TextField size="small" type="password" label="Clave nueva" value={n} onChange={e => setN(e.target.value)} autoComplete="new-password" helperText="Mínimo 7 caracteres, con letras y números" />
             <TextField size="small" type="password" label="Repite la clave" value={r} onChange={e => setR(e.target.value)} autoComplete="new-password" />
             <Button type="submit" variant="contained" size="large" disabled={cargando || !token || !n || !r}>{cargando ? 'Guardando…' : 'Guardar clave'}</Button>
           </>}

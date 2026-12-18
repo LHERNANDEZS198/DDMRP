@@ -53,8 +53,8 @@ def asegurar_esquema() -> None:
 
 # ---------------------------------------------------------------- claves
 def validar_clave(clave: str, usuario: str = "") -> None:
-    if len(clave) < 10:
-        raise HTTPException(400, "La clave debe tener al menos 10 caracteres")
+    if len(clave) < 7:
+        raise HTTPException(400, "La clave debe tener al menos 7 caracteres")
     if len(clave.encode()) > 72:
         raise HTTPException(400, "La clave es demasiado larga (maximo 72 caracteres)")
     if not re.search(r"[A-Za-z]", clave) or not re.search(r"\d", clave):

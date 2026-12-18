@@ -53,25 +53,35 @@ def guardar_config(d: dict) -> None:
         c.execute(text(f"UPDATE ddmrp.email_config SET {cols} WHERE id = 1"), sets)
 
 
+class ErrorSmtp(Exception):
+    """Fallo con el paso en que ocurrio y la configuracion usada, para no adivinar (p.ej. «Connection unexpectedly closed» casi siempre es puerto y seguridad que no coinciden)."""
+
+
 def _enviar_smtp(cfg: dict, msg: EmailMessage) -> None:
     dominio = (parseaddr(cfg["from_address"])[1].split("@") + [""])[1] or None
-    modo = cfg["smtp_secure"]
-    if modo == "tls":
-        s = smtplib.SMTP_SSL(cfg["smtp_host"], cfg["smtp_port"], local_hostname=dominio, timeout=TIMEOUT_S, context=ssl.create_default_context())
-    else:
-        s = smtplib.SMTP(cfg["smtp_host"], cfg["smtp_port"], local_hostname=dominio, timeout=TIMEOUT_S)
+    modo, paso, s = cfg["smtp_secure"], "conexion", None
     try:
-        s.ehlo()
+        if modo == "tls":
+            s = smtplib.SMTP_SSL(cfg["smtp_host"], cfg["smtp_port"], local_hostname=dominio, timeout=TIMEOUT_S, context=ssl.create_default_context())
+        else:
+            s = smtplib.SMTP(cfg["smtp_host"], cfg["smtp_port"], local_hostname=dominio, timeout=TIMEOUT_S)
+        paso = "EHLO"; s.ehlo()
         if modo == "starttls":
-            s.starttls(context=ssl.create_default_context()); s.ehlo()
+            paso = "STARTTLS"; s.starttls(context=ssl.create_default_context()); s.ehlo()
         if cfg["smtp_user"]:
-            s.login(cfg["smtp_user"], cfg["smtp_pass"])
-        s.send_message(msg)
+            paso = "autenticacion"; s.login(cfg["smtp_user"], cfg["smtp_pass"])
+        paso = "envio"; s.send_message(msg)
+    except Exception as e:      # noqa: BLE001
+        pista = ""
+        if isinstance(e, smtplib.SMTPServerDisconnected) and paso in ("conexion", "EHLO", "STARTTLS"):
+            pista = " | Pista: el servidor cerro la conexion; revisa que puerto y seguridad coincidan (587 = STARTTLS, 465 = TLS/SSL, 25 = sin cifrado)"
+        raise ErrorSmtp(f"fallo en {paso} con {cfg['smtp_host']}:{cfg['smtp_port']} ({modo}): {type(e).__name__}: {str(e)[:120]}{pista}") from e
     finally:
-        try:
-            s.quit()
-        except Exception:       # noqa: BLE001
-            pass
+        if s is not None:
+            try:
+                s.quit()
+            except Exception:       # noqa: BLE001
+                pass
 
 
 def enviar(para: str, asunto: str, html: str, texto: str) -> tuple[bool, str]:
@@ -91,6 +101,9 @@ def enviar(para: str, asunto: str, html: str, texto: str) -> tuple[bool, str]:
     try:
         _enviar_smtp(cfg, msg)
         return True, "enviado"
+    except ErrorSmtp as e:
+        log.warning("Correo a %s no enviado: %s", para, e)
+        return False, str(e)
     except Exception as e:      # noqa: BLE001
         log.warning("Correo a %s no enviado: %s: %s", para, type(e).__name__, str(e)[:200])
         return False, f"{type(e).__name__}: {str(e)[:160]}"

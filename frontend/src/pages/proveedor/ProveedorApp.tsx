@@ -25,7 +25,7 @@ function CambiarClave({ forzado, onListo, onCerrar }: { forzado: boolean; onList
         {forzado && <Alert severity="info">Entraste con una clave temporal. Define una clave propia para continuar.</Alert>}
         {err && <Alert severity="error">{err}</Alert>}
         <TextField size="small" type="password" label="Clave actual" value={actual} onChange={e => setActual(e.target.value)} autoComplete="current-password" />
-        <TextField size="small" type="password" label="Clave nueva" value={nueva} onChange={e => setNueva(e.target.value)} autoComplete="new-password" helperText="Mínimo 10 caracteres, con letras y números" />
+        <TextField size="small" type="password" label="Clave nueva" value={nueva} onChange={e => setNueva(e.target.value)} autoComplete="new-password" helperText="Mínimo 7 caracteres, con letras y números" />
         <TextField size="small" type="password" label="Repite la clave nueva" value={rep} onChange={e => setRep(e.target.value)} autoComplete="new-password" />
       </DialogContent>
       <DialogActions>
