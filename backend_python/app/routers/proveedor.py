@@ -33,14 +33,17 @@ class LoginIn(BaseModel):
 @router.post("/login")
 def login(b: LoginIn, request: Request):
     usuario = b.usuario.strip().lower()
-    k = "prov:" + usuario
-    limite.revisar(k)
     with pg.connect() as c:
-        r = c.execute(text("SELECT id, nombre, clave_hash FROM ddmrp.proveedor_usuario WHERE lower(usuario) = :u"), {"u": usuario}).first()
+        # entra con el usuario o con el correo; si un correo lo comparten varios usuarios, solo sirve el usuario exacto (nunca se adivina cual)
+        rs = c.execute(text("""SELECT id, nombre, clave_hash, lower(usuario) FROM ddmrp.proveedor_usuario
+                               WHERE lower(usuario) = :u OR (correo <> '' AND lower(correo) = :u) ORDER BY (lower(usuario) = :u) DESC, id LIMIT 2"""), {"u": usuario}).all()
+    r = rs[0] if rs and (rs[0][3] == usuario or len(rs) == 1) else None
+    k = "prov:" + (r[3] if r else usuario)       # el bloqueo cuenta por usuario real, entre lo que escriba (usuario o correo)
+    limite.revisar(k)
     ok = bool(r) and pv.verificar(b.clave, r[2])
     if not ok:
         limite.fallo(k)
-        pv.registrar("login_fallido", r[0] if r else None, usuario[:40], "", pv.ip_de(request))
+        pv.registrar("login_fallido", r[0] if r else None, usuario[:80], "", pv.ip_de(request))
         raise HTTPException(401, "Credenciales invalidas")
     u = pv.cargar(r[0])
     motivo = pv.vigente(u)
@@ -241,6 +244,12 @@ def _ventas(u, empresa, desde, hasta, labs, q, canal) -> dict:
                                                    SUM(x.cantidad)::float8 AS unidades, SUM(x.valor_bruto - x.descuento)::float8 AS venta_neta
                                                    {base} GROUP BY 1, 2, 3 ORDER BY 4 DESC NULLS LAST, 1 LIMIT {TOPE_FILAS}"""), p).mappings()]
         act = c.execute(text("SELECT max(fecha) FROM ddmrp.rep_actualizacion WHERE empresa = :e AND tarea LIKE 'ventas%'"), {"e": empresa}).scalar()
+    # promedio mensual = total del periodo / meses calendario del rango (los meses sin venta cuentan como cero; el mes en curso cuenta completo)
+    meses = (int(hasta[:4]) - int(desde[:4])) * 12 + int(hasta[4:6]) - int(desde[4:6]) + 1
+    for r in filas + [k]:
+        r["unidades_mes"] = r["unidades"] / meses
+        r["venta_mes"] = r["venta_neta"] / meses
+    k["meses"] = meses
     return {"desde": desde, "hasta": hasta, "kpis": k, "serie": serie, "canales": canales, "filas": filas, "actualizado": act.isoformat() if act else None}
 
 
@@ -252,7 +261,8 @@ def ventas(empresa: str, desde: str | None = None, hasta: str | None = None, lab
 @router.get("/ventas/excel")
 def ventas_excel(empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, canal: str | None = None, u=Depends(pv.proveedor_al_dia)):
     d = _ventas(u, empresa, desde, hasta, labs, q, canal)
-    hojas = [("Ventas por producto", ["Referencia", "Descripción", "Laboratorio", "Unidades", "Venta neta"], [[r["producto_id"], r["descripcion"], r["laboratorio"], r["unidades"], r["venta_neta"]] for r in d["filas"]]),
+    hojas = [("Ventas por producto", ["Referencia", "Descripción", "Laboratorio", "Unidades", "Venta neta", "Unidades prom. mensual", "Venta neta prom. mensual"],
+              [[r["producto_id"], r["descripcion"], r["laboratorio"], r["unidades"], r["venta_neta"], round(r["unidades_mes"], 2), round(r["venta_mes"], 2)] for r in d["filas"]]),
              ("Por mes", ["Periodo", "Unidades", "Venta neta"], [[r["periodo"], r["unidades"], r["venta_neta"]] for r in d["serie"]]),
              ("Por canal", ["Canal", "Ítems", "Unidades", "Venta neta"], [[r["grupo"], r["items"], r["unidades"], r["venta_neta"]] for r in d["canales"]])]
     return _excel("Ventas", hojas, u, empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''} canal={canal or ''}")

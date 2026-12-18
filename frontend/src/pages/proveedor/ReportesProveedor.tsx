@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Paper, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import { Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Paper, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Typography } from '@mui/material'
 import Download from '@mui/icons-material/Download'
 import { api, bajar } from '../../api'
 import { useDebouncedValue } from '../../hooks'
@@ -20,11 +20,32 @@ const MES_HOY = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '
 const MES_12 = (() => { const d = new Date(hoy.getFullYear(), hoy.getMonth() - 11, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` })()
 const MES_CERRADO = (() => { const d = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` })()
 
-function TablaSimple({ cols, filas, onFila, vacio }: { cols: Col[]; filas: any[]; onFila?: (r: any) => void; vacio?: string }) {
+// Orden al hacer clic en el encabezado: ascendente, descendente y sin orden. Numeros como numeros, texto con acentos y numeracion natural, vacios siempre al final.
+function comparar(a: any, b: any): number {
+  const na = a == null || a === '', nb = b == null || b === ''
+  if (na || nb) return na === nb ? 0 : na ? 1 : -1
+  if (typeof a === 'number' && typeof b === 'number') return a - b
+  return String(a).localeCompare(String(b), 'es', { numeric: true, sensitivity: 'base' })
+}
+
+function TablaSimple({ cols, filas: todas, onFila, vacio }: { cols: Col[]; filas: any[]; onFila?: (r: any) => void; vacio?: string }) {
+  const [orden, setOrden] = useState<{ k: string; dir: 'asc' | 'desc' } | null>(null)
+  const activo = orden && cols.some(c => c.k === orden.k) ? orden : null
+  const filas = useMemo(() => {
+    if (!activo) return todas
+    const sg = activo.dir === 'asc' ? 1 : -1
+    return [...todas].sort((x, y) => {
+      const a = x[activo.k], b = y[activo.k]
+      const vacio = (v: any) => v == null || v === ''
+      return vacio(a) || vacio(b) ? comparar(a, b) : sg * comparar(a, b)      // los vacios van al final en ambos sentidos
+    })
+  }, [todas, activo?.k, activo?.dir])
+  const clic = (k: string) => setOrden(o => !o || o.k !== k ? { k, dir: 'asc' } : o.dir === 'asc' ? { k, dir: 'desc' } : null)
   return (
     <Paper variant="outlined" sx={{ overflow: 'auto', maxHeight: 520 }}>
       <Table size="small" stickyHeader>
-        <TableHead><TableRow>{cols.map(c => <TableCell key={c.k} align={c.align} sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{c.h}</TableCell>)}</TableRow></TableHead>
+        <TableHead><TableRow>{cols.map(c => <TableCell key={c.k} align={c.align} sx={{ fontWeight: 700, whiteSpace: 'nowrap' }} sortDirection={activo?.k === c.k ? activo.dir : false}>
+          <TableSortLabel active={activo?.k === c.k} direction={activo?.k === c.k ? activo.dir : 'asc'} onClick={() => clic(c.k)}>{c.h}</TableSortLabel></TableCell>)}</TableRow></TableHead>
         <TableBody>
           {filas.slice(0, MAX_FILAS).map((r, i) => (
             <TableRow key={i} hover={!!onFila} sx={{ cursor: onFila ? 'pointer' : 'default' }} onClick={onFila ? () => onFila(r) : undefined}>
@@ -33,7 +54,7 @@ function TablaSimple({ cols, filas, onFila, vacio }: { cols: Col[]; filas: any[]
           {!filas.length && <TableRow><TableCell colSpan={cols.length}><Typography color="text.secondary">{vacio ?? 'Sin datos con estos filtros.'}</Typography></TableCell></TableRow>}
         </TableBody>
       </Table>
-      {filas.length > MAX_FILAS && <Alert severity="info" sx={{ borderRadius: 0 }}>Se muestran {MAX_FILAS} de {filas.length.toLocaleString('es-CO')} filas. El Excel trae todas.</Alert>}
+      {filas.length > MAX_FILAS && <Alert severity="info" sx={{ borderRadius: 0 }}>Se muestran {MAX_FILAS} de {filas.length.toLocaleString('es-CO')} filas{activo ? ' (ordenadas)' : ''}. El Excel trae todas.</Alert>}
     </Paper>)
 }
 
@@ -98,6 +119,7 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
             <Kpi titulo="Ítems con venta" valor={ent(k.items)} />
             <Kpi titulo="Unidades vendidas" valor={ent(k.unidades)} />
             <Kpi titulo="Venta neta" valor={MM(k.venta_neta)} sub={pesos(k.venta_neta)} ayuda="Valor facturado menos descuentos, sin costos ni márgenes" />
+            <Kpi titulo="Venta prom. mensual" valor={MM(k.venta_mes)} sub={`${(+k.unidades_mes).toLocaleString('es-CO', { maximumFractionDigits: 0 })} und/mes · ${k.meses} meses`} ayuda="Total del periodo dividido entre los meses del rango (los meses sin venta cuentan como cero; el mes en curso cuenta completo)" />
           </Stack>
           <Paper variant="outlined" sx={{ p: 1.5 }}>
             <Typography sx={{ fontWeight: 700, mb: .5 }}>Venta neta por mes (millones)</Typography>
@@ -106,7 +128,7 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
           <Typography sx={{ fontWeight: 700 }}>Por canal <Typography component="span" variant="caption" color="text.secondary">(clic para filtrar)</Typography></Typography>
           <TablaSimple onFila={r => setCanal(canal === r.grupo ? '' : r.grupo)} cols={[{ k: 'grupo', h: 'Canal', fmt: v => v || '(sin canal)' }, { k: 'items', h: 'Ítems', align: 'right', fmt: ent }, { k: 'unidades', h: 'Unidades', align: 'right', fmt: ent }, { k: 'venta_neta', h: 'Venta neta', align: 'right', fmt: pesos }]} filas={d.canales} />
           <Typography sx={{ fontWeight: 700 }}>Por producto</Typography>
-          <TablaSimple cols={[{ k: 'producto_id', h: 'Referencia' }, { k: 'descripcion', h: 'Descripción' }, { k: 'laboratorio', h: 'Laboratorio' }, { k: 'unidades', h: 'Unidades', align: 'right', fmt: ent }, { k: 'venta_neta', h: 'Venta neta', align: 'right', fmt: pesos }]} filas={d.filas} />
+          <TablaSimple cols={[{ k: 'producto_id', h: 'Referencia' }, { k: 'descripcion', h: 'Descripción' }, { k: 'laboratorio', h: 'Laboratorio' }, { k: 'unidades', h: 'Unidades', align: 'right', fmt: ent }, { k: 'venta_neta', h: 'Venta neta', align: 'right', fmt: pesos }, { k: 'unidades_mes', h: 'Und prom. mensual', align: 'right', fmt: v => (+v).toLocaleString('es-CO', { maximumFractionDigits: 1 }) }, { k: 'venta_mes', h: 'Venta prom. mensual', align: 'right', fmt: pesos }]} filas={d.filas} />
           {d.actualizado && <Typography variant="caption" color="text.secondary">Ventas actualizadas al {fecha(d.actualizado)}.</Typography>}
         </>}
 

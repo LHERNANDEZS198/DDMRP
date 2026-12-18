@@ -34,6 +34,8 @@ class ProveedorIn(BaseModel):
     vigente_desde: date | None = None
     vigente_hasta: date | None = None
     notas: str = ""
+    tipo_negociacion: str = ""
+    valor_mensual: float = 0
     enviar_enlace: bool = False
 
 
@@ -42,6 +44,10 @@ def _validar(b: ProveedorIn) -> None:
         raise HTTPException(400, "El correo no es valido")
     if any(r not in pv.REPORTES for r in b.reportes):
         raise HTTPException(400, "Reporte desconocido")
+    if b.tipo_negociacion not in pv.TIPOS_NEGOCIACION:
+        raise HTTPException(400, "Tipo de negociacion desconocido")
+    if b.valor_mensual < 0 or b.valor_mensual > 9_999_999_999_999:
+        raise HTTPException(400, "El valor mensual debe ser un numero positivo")
     if b.vigente_desde and b.vigente_hasta and b.vigente_desde > b.vigente_hasta:
         raise HTTPException(400, "La vigencia «desde» no puede ser posterior a «hasta»")
     if not b.laboratorios:
@@ -63,7 +69,7 @@ def _guardar_labs(c, pid: int, labs: list[Lab]) -> None:
 @router.get("")
 def lista():
     with pg.connect() as c:
-        us = [dict(r) for r in c.execute(text("""SELECT id, usuario, nombre, correo, telefono, nits, debe_cambiar, activo, vigente_desde, vigente_hasta, reportes, ver_costos, notas, ultimo_acceso, clave_cambiada, creado, creado_por
+        us = [dict(r) for r in c.execute(text("""SELECT id, usuario, nombre, correo, telefono, nits, debe_cambiar, activo, vigente_desde, vigente_hasta, reportes, ver_costos, notas, tipo_negociacion, valor_mensual, ultimo_acceso, clave_cambiada, creado, creado_por
                                                  FROM ddmrp.proveedor_usuario ORDER BY lower(usuario)""")).mappings()]
         labs = c.execute(text("SELECT proveedor_id, empresa, laboratorio FROM ddmrp.proveedor_lab ORDER BY 2, 3")).all()
     por: dict[int, list] = {}
@@ -95,9 +101,9 @@ def catalogo():
 
 @router.post("")
 def crear(b: ProveedorIn, request: Request, user=Depends(requiere("admin_proveedores"))):
-    usuario = (b.usuario or "").strip().lower()
+    usuario = (b.usuario or "").strip().lower() or (b.correo or "").strip().lower()      # sin usuario, se usa el correo
     if not pv.RE_USUARIO.match(usuario):
-        raise HTTPException(400, "El usuario debe tener de 3 a 40 caracteres: letras minusculas, numeros, punto, guion o guion bajo")
+        raise HTTPException(400, "El usuario (o el correo si lo dejas vacio) debe tener de 3 a 80 caracteres: letras minusculas, numeros y . _ - @ +")
     _validar(b)
     if b.enviar_enlace and not b.correo:
         raise HTTPException(400, "Para enviar el enlace el usuario necesita un correo")
@@ -106,10 +112,10 @@ def crear(b: ProveedorIn, request: Request, user=Depends(requiere("admin_proveed
     with pg.begin() as c:
         if c.execute(text("SELECT 1 FROM ddmrp.proveedor_usuario WHERE lower(usuario) = :u"), {"u": usuario}).first():
             raise HTTPException(409, "Ya existe un usuario con ese nombre")
-        pid = c.execute(text("""INSERT INTO ddmrp.proveedor_usuario (usuario, nombre, correo, telefono, nits, clave_hash, debe_cambiar, activo, vigente_desde, vigente_hasta, reportes, ver_costos, notas, creado_por)
-                                VALUES (:u, :n, :c, :t, :nits, :h, TRUE, :a, :vd, :vh, :r, :vc, :no, :cp) RETURNING id"""),
+        pid = c.execute(text("""INSERT INTO ddmrp.proveedor_usuario (usuario, nombre, correo, telefono, nits, clave_hash, debe_cambiar, activo, vigente_desde, vigente_hasta, reportes, ver_costos, notas, creado_por, tipo_negociacion, valor_mensual)
+                                VALUES (:u, :n, :c, :t, :nits, :h, TRUE, :a, :vd, :vh, :r, :vc, :no, :cp, :tn, :vm) RETURNING id"""),
                         {"u": usuario, "n": b.nombre.strip(), "c": b.correo.strip(), "t": b.telefono.strip(), "nits": [x.strip() for x in b.nits if x.strip()], "h": pv.hashear(clave),
-                         "a": b.activo, "vd": b.vigente_desde, "vh": b.vigente_hasta, "r": b.reportes, "vc": b.ver_costos, "no": b.notas.strip(), "cp": user["id"]}).scalar()
+                         "a": b.activo, "vd": b.vigente_desde, "vh": b.vigente_hasta, "r": b.reportes, "vc": b.ver_costos, "no": b.notas.strip(), "cp": user["id"], "tn": b.tipo_negociacion, "vm": b.valor_mensual}).scalar()
         _guardar_labs(c, pid, b.laboratorios)
     pv.registrar("admin_crear", pid, usuario, f"por {user['id']}", pv.ip_de(request))
     res = {"id": pid, "usuario": usuario, "clave_temporal": None if b.enviar_enlace else clave}
@@ -123,9 +129,9 @@ def editar(pid: int, b: ProveedorIn, request: Request, user=Depends(requiere("ad
     _validar(b)
     with pg.begin() as c:
         r = c.execute(text("""UPDATE ddmrp.proveedor_usuario SET nombre = :n, correo = :c, telefono = :t, nits = :nits, activo = :a, vigente_desde = :vd, vigente_hasta = :vh,
-                              reportes = :r, ver_costos = :vc, notas = :no WHERE id = :i RETURNING usuario"""),
+                              reportes = :r, ver_costos = :vc, notas = :no, tipo_negociacion = :tn, valor_mensual = :vm WHERE id = :i RETURNING usuario"""),
                       {"i": pid, "n": b.nombre.strip(), "c": b.correo.strip(), "t": b.telefono.strip(), "nits": [x.strip() for x in b.nits if x.strip()], "a": b.activo,
-                       "vd": b.vigente_desde, "vh": b.vigente_hasta, "r": b.reportes, "vc": b.ver_costos, "no": b.notas.strip()}).first()
+                       "vd": b.vigente_desde, "vh": b.vigente_hasta, "r": b.reportes, "vc": b.ver_costos, "no": b.notas.strip(), "tn": b.tipo_negociacion, "vm": b.valor_mensual}).first()
         if not r:
             raise HTTPException(404, "No existe ese usuario")
         _guardar_labs(c, pid, b.laboratorios)

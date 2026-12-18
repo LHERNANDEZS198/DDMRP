@@ -23,7 +23,8 @@ log = logging.getLogger("proveedores")
 PREFIJO = "prov:"
 MINUTOS_SESION = 480            # 8 horas sin actividad (la sesion se renueva sola mientras la usan)
 REPORTES = {"ventas": "Ventas", "inventario": "Inventario", "oc": "Órdenes de compra", "consignacion": "Consignación"}
-RE_USUARIO = re.compile(r"^[a-z0-9._-]{3,40}$")
+TIPOS_NEGOCIACION = ("", "porcentaje_ventas", "valor_fijo", "pac")    # solo informativo (lo ve el equipo Funat, nunca el proveedor)
+RE_USUARIO = re.compile(r"^[a-z0-9._@+-]{3,80}$")   # el usuario puede ser un correo
 
 DDL = [
     """CREATE TABLE IF NOT EXISTS ddmrp.proveedor_usuario (
@@ -31,6 +32,8 @@ DDL = [
          nits TEXT[] NOT NULL DEFAULT '{}', clave_hash TEXT NOT NULL, debe_cambiar BOOLEAN NOT NULL DEFAULT TRUE, activo BOOLEAN NOT NULL DEFAULT TRUE,
          vigente_desde DATE, vigente_hasta DATE, reportes TEXT[] NOT NULL DEFAULT '{ventas,inventario,oc,consignacion}', ver_costos BOOLEAN NOT NULL DEFAULT FALSE,
          notas TEXT NOT NULL DEFAULT '', ultimo_acceso TIMESTAMPTZ, clave_cambiada TIMESTAMPTZ, creado TIMESTAMPTZ NOT NULL DEFAULT now(), creado_por TEXT)""",
+    "ALTER TABLE ddmrp.proveedor_usuario ADD COLUMN IF NOT EXISTS tipo_negociacion TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE ddmrp.proveedor_usuario ADD COLUMN IF NOT EXISTS valor_mensual NUMERIC(16,2) NOT NULL DEFAULT 0",
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_proveedor_usuario ON ddmrp.proveedor_usuario (lower(usuario))",
     """CREATE TABLE IF NOT EXISTS ddmrp.proveedor_lab (
          proveedor_id INT NOT NULL REFERENCES ddmrp.proveedor_usuario(id) ON DELETE CASCADE, empresa TEXT NOT NULL, laboratorio TEXT NOT NULL,

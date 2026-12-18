@@ -9,9 +9,10 @@ import { useDocumentTitle } from '../hooks'
 // Administración de los usuarios proveedor (permiso admin_proveedores): quién entra, a qué laboratorios (por empresa) y qué reportes ve; claves; correo; registro de accesos y descargas.
 const EMPRESAS: Record<string, string> = { '05': 'Funat', '21': 'Stores' }
 const fh = (v?: string | null) => { if (!v) return ''; const f = new Date(v); return isNaN(+f) ? '' : f.toLocaleString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) }
+const NEGOCIACION: Record<string, string> = { porcentaje_ventas: '% de ventas', valor_fijo: 'Valor fijo', pac: 'PAC' }
 type Cat = { empresa: string; codigo: string; nombre: string; items: number }
 const VACIO = { usuario: '', nombre: '', correo: '', telefono: '', nits: '', clave: '', laboratorios: [] as { empresa: string; laboratorio: string }[], reportes: ['ventas', 'inventario', 'oc', 'consignacion'],
-  ver_costos: false, activo: true, vigente_desde: '', vigente_hasta: '', notas: '', enviar_enlace: false }
+  ver_costos: false, activo: true, vigente_desde: '', vigente_hasta: '', notas: '', tipo_negociacion: '', valor_mensual: 0, enviar_enlace: false }
 
 function Formulario({ inicial, id, catalogo, reportes, onClose, onListo }: { inicial: typeof VACIO; id: number | null; catalogo: Cat[]; reportes: Record<string, string>; onClose: () => void; onListo: (r: any) => void }) {
   const [f, setF] = useState(inicial); const [err, setErr] = useState(''); const [cargando, setCargando] = useState(false)
@@ -20,7 +21,7 @@ function Formulario({ inicial, id, catalogo, reportes, onClose, onListo }: { ini
   const setLabs = (e: string, v: string[]) => set('laboratorios', [...f.laboratorios.filter(l => l.empresa !== e), ...v.map(laboratorio => ({ empresa: e, laboratorio }))])
   const guardar = async () => {
     setErr(''); setCargando(true)
-    const body = { ...f, nits: f.nits.split(/[,;\s]+/).filter(Boolean), vigente_desde: f.vigente_desde || null, vigente_hasta: f.vigente_hasta || null, clave: f.clave || null }
+    const body = { ...f, nits: f.nits.split(/[,;\s]+/).filter(Boolean), vigente_desde: f.vigente_desde || null, vigente_hasta: f.vigente_hasta || null, clave: f.clave || null, valor_mensual: Number(f.valor_mensual) || 0 }
     try { onListo(await api(id ? `/proveedores-admin/${id}` : '/proveedores-admin', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) })) } catch (x: any) { setErr(x.message) } finally { setCargando(false) }
   }
   return (
@@ -29,7 +30,7 @@ function Formulario({ inicial, id, catalogo, reportes, onClose, onListo }: { ini
       <DialogContent sx={{ display: 'grid', gap: 2, pt: '8px !important' }}>
         {err && <Alert severity="error">{err}</Alert>}
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-          <TextField size="small" label="Usuario" value={f.usuario} disabled={!!id} onChange={e => set('usuario', e.target.value.toLowerCase())} helperText="3 a 40: minúsculas, números, . - _" fullWidth />
+          <TextField size="small" label="Usuario" value={f.usuario} disabled={!!id} onChange={e => set('usuario', e.target.value.toLowerCase())} helperText="Opcional: si lo dejas vacío, entra con su correo. Puede ser el mismo correo." fullWidth />
           <TextField size="small" label="Nombre / razón social" value={f.nombre} onChange={e => set('nombre', e.target.value)} fullWidth />
         </Stack>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
@@ -64,9 +65,15 @@ function Formulario({ inicial, id, catalogo, reportes, onClose, onListo }: { ini
           <TextField size="small" type="date" label="Acceso hasta" value={f.vigente_hasta} onChange={e => set('vigente_hasta', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
           <FormControlLabel control={<Switch checked={f.activo} onChange={e => set('activo', e.target.checked)} />} label="Activo" />
         </Stack>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+          <TextField select size="small" label="Tipo de negociación" value={f.tipo_negociacion} onChange={e => set('tipo_negociacion', e.target.value)} fullWidth helperText="Solo informativo; el proveedor no lo ve">
+            <MenuItem value="">Sin definir</MenuItem><MenuItem value="porcentaje_ventas">% de ventas</MenuItem><MenuItem value="valor_fijo">Valor fijo</MenuItem><MenuItem value="pac">PAC</MenuItem>
+          </TextField>
+          <TextField size="small" type="number" label="Valor mensual" value={f.valor_mensual} onChange={e => set('valor_mensual', e.target.value)} fullWidth slotProps={{ htmlInput: { min: 0, step: 'any' } }} helperText="Informativo. 0 por defecto" />
+        </Stack>
         <TextField size="small" label="Notas internas" value={f.notas} onChange={e => set('notas', e.target.value)} multiline minRows={2} />
       </DialogContent>
-      <DialogActions><Button onClick={onClose}>Cancelar</Button><Button variant="contained" onClick={guardar} disabled={cargando || !f.laboratorios.length || (!id && !f.usuario)}>{cargando ? 'Guardando…' : 'Guardar'}</Button></DialogActions>
+      <DialogActions><Button onClick={onClose}>Cancelar</Button><Button variant="contained" onClick={guardar} disabled={cargando || !f.laboratorios.length || (!id && !f.usuario && !f.correo)}>{cargando ? 'Guardando…' : 'Guardar'}</Button></DialogActions>
     </Dialog>)
 }
 
@@ -88,11 +95,11 @@ function Usuarios() {
       </Stack>
       {msg && <Alert severity={msg.startsWith('Error') ? 'error' : 'info'} onClose={() => setMsg('')} sx={{ mb: 1 }}>{msg}</Alert>}
       <Table size="small">
-        <TableHead><TableRow><TableCell>Usuario</TableCell><TableCell>Nombre</TableCell><TableCell>Correo</TableCell><TableCell>Laboratorios</TableCell><TableCell>Estado</TableCell><TableCell>Último acceso</TableCell><TableCell>Acciones</TableCell></TableRow></TableHead>
+        <TableHead><TableRow><TableCell>Usuario</TableCell><TableCell>Nombre</TableCell><TableCell>Correo</TableCell><TableCell>Negociación</TableCell><TableCell>Laboratorios</TableCell><TableCell>Estado</TableCell><TableCell>Último acceso</TableCell><TableCell>Acciones</TableCell></TableRow></TableHead>
         <TableBody>
           {d.usuarios.map((u: any) => (
             <TableRow key={u.id} hover>
-              <TableCell sx={{ fontWeight: 600 }}>{u.usuario}</TableCell><TableCell>{u.nombre}</TableCell><TableCell>{u.correo}</TableCell>
+              <TableCell sx={{ fontWeight: 600 }}>{u.usuario}</TableCell><TableCell>{u.nombre}</TableCell><TableCell>{u.correo}</TableCell><TableCell sx={{ whiteSpace: 'nowrap' }}>{NEGOCIACION[u.tipo_negociacion] ?? '—'}{Number(u.valor_mensual) > 0 ? ` · $${Number(u.valor_mensual).toLocaleString('es-CO')}` : ''}</TableCell>
               <TableCell sx={{ maxWidth: 280 }}>{u.laboratorios.map((l: any) => <Chip key={l.empresa + l.laboratorio} size="small" sx={{ mr: .5, mb: .5 }} label={`${EMPRESAS[l.empresa] ?? l.empresa} · ${l.laboratorio}`} />)}</TableCell>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
                 <Chip size="small" color={u.activo ? 'success' : 'default'} label={u.activo ? 'Activo' : 'Inactivo'} />
@@ -108,7 +115,7 @@ function Usuarios() {
                 <Button size="small" onClick={() => verComoProveedor(u.id).catch((x: any) => setMsg('Error: ' + x.message))}>Ver como</Button>
               </TableCell>
             </TableRow>))}
-          {!d.usuarios.length && <TableRow><TableCell colSpan={7}><Typography color="text.secondary">Aún no hay proveedores. Crea el primero con «Nuevo proveedor».</Typography></TableCell></TableRow>}
+          {!d.usuarios.length && <TableRow><TableCell colSpan={8}><Typography color="text.secondary">Aún no hay proveedores. Crea el primero con «Nuevo proveedor».</Typography></TableCell></TableRow>}
         </TableBody>
       </Table>
       {form && <Formulario inicial={form.inicial} id={form.id} catalogo={cat} reportes={d.reportes} onClose={() => setForm(null)}

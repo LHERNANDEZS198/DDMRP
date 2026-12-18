@@ -34,7 +34,7 @@ export default function Login({ onOk }: { onOk: () => void }) {
           {aviso && !err && <Alert severity="warning">{aviso}</Alert>}
           {err && <Alert severity="error">{err}</Alert>}
           {msg && <Alert severity="success">{msg}</Alert>}
-          <TextField label="Usuario" value={u} onChange={e => setU(e.target.value)} autoFocus fullWidth size="small"
+          <TextField label={prov ? 'Usuario o correo' : 'Usuario'} value={u} onChange={e => setU(e.target.value)} autoFocus fullWidth size="small"
             slotProps={{ input: { startAdornment: <InputAdornment position="start"><PersonOutline fontSize="small" /></InputAdornment> } }} />
           {!olvide && <TextField label="Clave" type={ver ? 'text' : 'password'} value={p} onChange={e => setP(e.target.value)} fullWidth size="small"
             slotProps={{ input: {
