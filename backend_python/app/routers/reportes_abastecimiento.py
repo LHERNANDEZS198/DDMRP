@@ -123,8 +123,8 @@ def despachos(empresa: str, desde: str, hasta: str, bodegas: str | None = None, 
         if not e:
             e = por_envio[r["id"]] = {"id": r["id"], "referencia": r["referencia"], "estado": r["estado"], "siesa_consecutivo": r["siesa_consecutivo"], "mensaje": r["mensaje"] or "",
                                       "fecha": r["fecha"].isoformat() if r["fecha"] else None, "consultado": r["seguimiento_fecha"].isoformat() if r["seguimiento_fecha"] else None,
-                                      "tiendas": 0, "entregadas": 0, "novedades": 0, "unidades": 0.0, "valor": 0.0, "lineas": 0, "etapa": 5, "etapas": set(), "cuenta": r["estado"] not in NO_CUENTAN}
-        e["tiendas"] += 1; e["entregadas"] += r["etapa"] == 5; e["novedades"] += bool(r["novedad"])
+                                      "tiendas": 0, "despachadas": 0, "entregadas": 0, "novedades": 0, "unidades": 0.0, "valor": 0.0, "lineas": 0, "etapa": 5, "etapas": set(), "cuenta": r["estado"] not in NO_CUENTAN}
+        e["tiendas"] += 1; e["despachadas"] += r["etapa"] >= 3; e["entregadas"] += r["etapa"] == 5; e["novedades"] += bool(r["novedad"])
         e["unidades"] += r["uds"]; e["valor"] += r["valor"]; e["lineas"] += r["lineas"]
         e["etapas"].add(r["etapa"]); e["etapa"] = min(e["etapa"], r["etapa"])
     lista = list(por_envio.values())
