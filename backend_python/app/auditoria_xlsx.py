@@ -57,7 +57,7 @@ def _tramos_formula(tramos: list[dict], x: str, offset: int) -> str:
 
 
 def construir(filas: list[dict], meses: list[str], params: dict, factores: list[dict], ejecucion: dict, truncado: int = 0, *,
-              wb: Workbook | None = None, titulo_hoja: str = "Auditoría", es_cedi: bool = False, compras: bool = False) -> bytes | None:
+              wb: Workbook | None = None, titulo_hoja: str = "Auditoría", es_cedi: bool = False, compras: bool = False, con_ctb: bool = False) -> bytes | None:
     """es_cedi: las filas son el CEDI (la «bodega» es el CEDI, sin reparto ni aprobacion). compras: agrega al final del calculo la capa de compra (unidad de pedido,
     redondeo del proveedor, costo, valor e IVA estimado) tambien como formulas. wb: libro ya creado (con otras hojas delante): las hojas de la auditoria se agregan ahi
     y no se devuelven bytes (quien llama guarda el libro)."""
@@ -117,6 +117,8 @@ def construir(filas: list[dict], meses: list[str], params: dict, factores: list[
     col("x", "Desv. est. ADU", f"Desviación estándar de los últimos {k} meses y el forecast (X)", "f", 10, "0.00")
     col("y", "IV", "Desviación / promedio ADU (Y)", "f", 9, "0.000")
     col("w", "ADU", "Promedio ADU + promedio ADU × IV, redondeado arriba (W)", "f", 9)
+    if con_ctb:
+        col("ctb", "CTB", f"CTB que cuentan como venta a esta tienda: unidades de los últimos {k} meses (los del ADU). Ya está sumado en ADU.", "e", 8, "#,##0")
     col("za", "ZA", "Zona amarilla = lead time × ADU / 30, redondeado arriba (AG)", "f", 8)
     col("flt", "Factor LT", "Factor según el tramo del lead time (Z) — tabla en Parametros", "f", 9, "0.00")
     col("zrb", "ZRB", "Zona roja base = ZA × factor LT (0 si el ADU es bajo) (AE)", "f", 8)
@@ -263,7 +265,7 @@ def construir(filas: list[dict], meses: list[str], params: dict, factores: list[
                     "promo": "promo", "mmax": "mult_max", "mmin": "mult_min", "vect": "vectorizacion", "inv": "inventario", "tr": "en_transito", "dc": "demanda_calificada", "cond": "condenado", "robj": "regla_objetivo",
                     "m_adu": "adu", "m_toyaj": "toy_aj", "m_togaj": "tog_aj", "m_zona": "zona", "m_nec": "necesidad", "m_cedi": "stock_cedi",
                     "m_asig": "cantidad_sugerida", "m_est": "estado", "m_apr": "cantidad_aprobada",
-                    "upe": "unidad_pedido", "red": "redondeo", "moq": "moq", "costo": "costo", "orig": "origen_costo", "ivap": "iva_tasa"}
+                    "ctb": "ctb", "upe": "unidad_pedido", "red": "redondeo", "moq": "moq", "costo": "costo", "orig": "origen_costo", "ivap": "iva_tasa"}
     fuentes = {kc: [] for kc in idx}
     for i, fila in enumerate(filas):
         r = R0 + i

@@ -43,6 +43,7 @@ const cols: ColDef[] = [
   { field: 'inventario', type: 'numericColumn', width: 130, },
   { field: 'en_transito', headerName: 'Transito', type: 'numericColumn', width: 130 },
   { field: 'adu', headerName: 'ADU', type: 'numericColumn', width: 90, filter: true, headerTooltip: 'Consumo diario promedio (ADU) con que el motor calculó esta fila: promedio de los últimos meses de venta + pronóstico, con su variabilidad (la misma cifra de Control DDMRP)', valueFormatter: p => p.value == null ? '' : Math.round(p.value).toLocaleString() },
+  { field: 'ctb', headerName: 'CTB', type: 'numericColumn', width: 80, headerTooltip: 'CTB que cuentan como venta a esta tienda (unidades de los meses que entran al ADU). Se ve solo si la regla «ctb_cuenta_como_venta» está activa. Ya está sumado en ADU.', valueFormatter: p => p.value == null ? '' : Math.round(p.value).toLocaleString() },
   { field: 'tog_aj', headerName: 'TOG aj.', type: 'numericColumn', width: 130 },
   { field: 'unidad_despacho', headerName: 'Und. desp.', type: 'numericColumn', width: 130 },
   { field: 'vectorizacion', headerName: 'Vectorización', type: 'numericColumn', width: 130 },
@@ -129,6 +130,7 @@ export default function Despacho() {
   useEffect(() => { setRows([]); setCargando(true); cargar() }, [filtrar, tiendas.join(','), ver, empresa, fSin, fCond])
   const { opc: opcFiltros } = useControlFiltros({})
   const nombres = useMemo<Record<string, string>>(() => Object.fromEntries((opcFiltros.tiendas ?? []).map((t: any) => [t.bodega_id, t.nombre ?? ''])), [opcFiltros])   // código de tienda -> nombre (Éxito Envigado…)
+  const hayCtb = useMemo(() => rows.some(r => r.ctb !== undefined), [rows])      // la columna CTB solo aparece si la regla esta activa (el backend manda ctb solo entonces)
   const tiendasEnFilas = useMemo(() => [...new Set(rows.map(r => r.bodega_id).filter(Boolean))].sort() as string[], [rows])
   // si cambió la corrida o la empresa y la tienda elegida ya no está en las filas, se quita el filtro (no mientras recarga: al recargar las filas quedan vacías un momento y se perdía)
   if (!cargando && rows.length && fTienda && !tiendasEnFilas.includes(fTienda)) setFTienda(null)
@@ -376,7 +378,7 @@ export default function Despacho() {
         </Paper>)}
       <Box className="ag-theme-quartz" sx={{ flex: 1, minHeight: 300, display: porTienda ? 'none' : 'block' }}>
         {!empresa && <Alert severity="warning" sx={{ mb: 1 }}>El despacho se trabaja de a una empresa: elige Funat o Stores en la barra de arriba (cada una tiene su CEDI y su plano).</Alert>}
-        <Tabla cargando={cargando} textoCargando="Cargando la matriz…" vacio="No hay filas con este filtro" rowData={vista} columnDefs={ayudar(cols)} tooltipShowDelay={300} rowSelection="multiple" rowBuffer={20}
+        <Tabla cargando={cargando} textoCargando="Cargando la matriz…" vacio="No hay filas con este filtro" rowData={vista} columnDefs={ayudar(hayCtb ? cols : cols.filter(c => (c as any).field !== 'ctb'))} tooltipShowDelay={300} rowSelection="multiple" rowBuffer={20}
           getRowStyle={(p: any): any => p.data?.condenado ? { background: 'rgba(123,31,162,0.16)', color: '#6a1b9a', fontWeight: 600 } : bajoMin.has(p.data?.bodega_id) ? { color: '#9e9e9e', background: 'rgba(158,158,158,0.12)' } : p.data?.rit_dias != null ? { background: 'rgba(239,108,0,0.14)' } : undefined}
           context={{ aprobar: pAprobar }} onCellValueChanged={() => setEdiciones(n => n + 1)} onGridReady={e => setGrid(e.api)} defaultColDef={{ resizable: true, sortable: true }} />
       </Box>

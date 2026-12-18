@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from ..db import pg
-from .. import reparto, bitacora
+from .. import reparto, bitacora, ctb
 from ..plano_siesa import co_derivado, generar_xlsx, notas_por_defecto
 from ..activos import solo_activos
 from ..rec_despacho import liberar, rec_primero, registrar
@@ -85,6 +85,12 @@ def matriz(empresa: str, bodega_id: str | None = None, bodegas: str | None = Non
             raise
         for f in filas:
             f["cedi_despues"] = None if f["stock_cedi"] is None else float(f["stock_cedi"]) - tot.get(f["producto_id"], 0.0)
+        if filas:      # CTB que cuentan como venta a esta tienda (solo si la regla esta prendida para la empresa): unidades de los meses que entran al ADU
+            try:
+                k = int(min(max(float(param(c, "meses_adu", empresa, 4)), 1), 12))
+                ctb.anotar(c, filas, ctb.meses_atras(date.today(), k))
+            except DBAPIError:
+                pass       # sin la columna CTB (p.ej. aun no existe la tabla): la matriz sigue igual
         for f in filas:   # lo asignado ya viene repartido por el motor (cantidad_sugerida); necesario = lo que pedia el buffer
             f["cantidad_necesaria"] = float(f["cantidad_necesaria"] if f["cantidad_necesaria"] is not None else f["cantidad_sugerida"])
             f["limitado"] = f["cantidad_sugerida"] + 1e-9 < f["cantidad_necesaria"]

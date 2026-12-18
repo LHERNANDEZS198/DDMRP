@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from ..activos import solo_activos_informe as solo_activos      # informes: sin las categorias ocultas (Suministros); el abastecimiento usa activos.solo_activos
+from .. import ctb
 from ..auditoria_xlsx import construir
 from ..bitacora import evento, usuario_de
 from ..consultas import anotar
@@ -129,11 +130,13 @@ def _generar_excel(user, w: str, p: dict, limite: int, origen: str = ""):
         if filas:
             for em, b, pid, mes, cant in c.execute(text("""
                 SELECT v.empresa, v.bodega_id, v.producto_id, v.mes, sum(v.cantidad)::float8
-                FROM ddmrp.ventas_mensual v JOIN unnest(CAST(:e AS text[]), CAST(:b AS text[]), CAST(:p AS text[])) k(e, b, p) ON k.e = v.empresa AND k.b = v.bodega_id AND k.p = v.producto_id
+                FROM ddmrp.v_ventas_demanda v JOIN unnest(CAST(:e AS text[]), CAST(:b AS text[]), CAST(:p AS text[])) k(e, b, p) ON k.e = v.empresa AND k.b = v.bodega_id AND k.p = v.producto_id
                 WHERE v.mes = ANY(:m) GROUP BY 1, 2, 3, 4"""), {"e": [f["empresa"] for f in filas], "b": [f["bodega_id"] for f in filas], "p": [f["producto_id"] for f in filas], "m": meses}):
                 idx[(em, b, pid)]["ventas"][meses.index(mes)] = cant
+        k_adu = int(min(max(prm.get("meses_adu", 4), 1), n))
+        hay_ctb = ctb.anotar(c, filas, meses[-k_adu:])       # solo si la regla esta prendida: columna informativa de cuantas de esas ventas son CTB
     t3 = time.perf_counter()
-    data = construir(filas, meses, prm, factores, {"id": ej["id"], "fecha": fc.isoformat()}, truncado=total if total > len(filas) else 0)
+    data = construir(filas, meses, prm, factores, {"id": ej["id"], "fecha": fc.isoformat()}, truncado=total if total > len(filas) else 0, con_ctb=hay_ctb)
     t4 = time.perf_counter()
     anotar(ms_conteo=round((t1 - t0) * 1000), ms_filas=round((t2 - t1) * 1000), ms_ventas=round((t3 - t2) * 1000), ms_xlsx=round((t4 - t3) * 1000), filas=len(filas), mb=round(len(data) / 1e6, 1))
     evento("auditoria", usuario_de(user), f"Excel de auditoría{origen}: {len(filas):,} filas de la corrida #{ej['id']}", {"filas": len(filas), "total": total, "ejecucion_id": ej["id"]})
