@@ -181,9 +181,17 @@ export default function ReportesAbastecimiento() {
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{e.fecha ? corto(e.fecha) : ''}</TableCell>
                 <TableCell><Chip size="small" color={ESTADO[e.estado]?.color} label={ESTADO[e.estado]?.txt ?? e.estado} /></TableCell>
                 <TableCell>{e.siesa_consecutivo ?? ''}</TableCell>
-                <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                  {e.cuenta && <Chip size="small" variant="outlined" sx={{ borderColor: COLOR_ETAPA[e.etapa], color: COLOR_ETAPA[e.etapa], fontWeight: 600 }} label={e.etapa_txt} />}
-                  {e.novedades > 0 && <Chip size="small" color="error" sx={{ ml: 0.5 }} label={`Novedad ${e.novedades}`} />}
+                <TableCell sx={{ minWidth: 220 }}>
+                  {e.cuenta && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Tooltip title={`${e.entregadas} de ${e.tiendas} tiendas entregadas`}>
+                      <Box sx={{ flex: 1, minWidth: 80 }}>
+                        <LinearProgress variant="determinate" value={e.tiendas ? (100 * e.entregadas) / e.tiendas : 0} color="success" sx={{ height: 8, borderRadius: 4 }} />
+                      </Box>
+                    </Tooltip>
+                    <Typography variant="caption" sx={{ fontWeight: 600, minWidth: 34, textAlign: 'right' }}>{e.tiendas ? Math.round((100 * e.entregadas) / e.tiendas) : 0} %</Typography>
+                    <Chip size="small" variant="outlined" sx={{ borderColor: COLOR_ETAPA[e.etapa], color: COLOR_ETAPA[e.etapa], fontWeight: 600 }} label={e.etapa_txt} />
+                    {e.novedades > 0 && <Chip size="small" color="error" label={`Novedad ${e.novedades}`} />}
+                  </Box>}
                 </TableCell>
                 <TableCell align="right">{e.tiendas}</TableCell>
                 <TableCell align="right">{e.entregadas}</TableCell>
