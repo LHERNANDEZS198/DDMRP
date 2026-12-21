@@ -244,6 +244,9 @@ def _ctx(u: dict, reporte: str, empresa: str, labs: str | None) -> list[str]:
 
 
 # ---------------------------------------------------------------- 1. ventas
+# Al proveedor nunca se le muestra el canal real: solo el grupo que definio el administrador (Proveedores > Canales); lo que no tiene equivalencia sale como «Otros».
+GRUPO_CANAL = "COALESCE(NULLIF(cg.grupo, ''), 'Otros')"
+
 def _ventas(u, empresa, desde, hasta, labs, q, canal) -> dict:
     d0, d1 = _doce_meses()
     desde, hasta = _periodo(desde, "desde", d0), _periodo(hasta, "hasta", d1)
@@ -253,12 +256,13 @@ def _ventas(u, empresa, desde, hasta, labs, q, canal) -> dict:
     p = {"emp": empresa, "labs": L, "d": desde, "h": hasta, "q": _like(q), "canal": (canal or "").strip() or None}
     base = f"""FROM ddmrp.rep_venta_mes x JOIN ddmrp.maestro_item mi ON mi.empresa = x.empresa AND mi.producto_id = x.producto_id
                LEFT JOIN ddmrp.laboratorio lb ON lb.empresa = mi.empresa AND lb.codigo = mi.categoria
+               LEFT JOIN ddmrp.proveedor_canal_grupo cg ON cg.empresa = x.empresa AND cg.canal = COALESCE(x.canal, '')
                WHERE x.empresa = :emp AND mi.categoria = ANY(:labs) AND x.periodo BETWEEN :d AND :h AND {en_informes('x')}
-                 AND (CAST(:q AS text) IS NULL OR x.producto_id ILIKE :q OR mi.descripcion ILIKE :q) AND (CAST(:canal AS text) IS NULL OR x.canal = :canal)"""
+                 AND (CAST(:q AS text) IS NULL OR x.producto_id ILIKE :q OR mi.descripcion ILIKE :q) AND (CAST(:canal AS text) IS NULL OR {GRUPO_CANAL} = :canal)"""
     with pg.connect() as c:
         k = dict(c.execute(text(f"SELECT count(DISTINCT x.producto_id)::int AS items, COALESCE(SUM(x.cantidad),0)::float8 AS unidades, COALESCE(SUM(x.valor_bruto - x.descuento),0)::float8 AS venta_neta {base}"), p).mappings().first())
         serie = [dict(r) for r in c.execute(text(f"SELECT x.periodo, SUM(x.cantidad)::float8 AS unidades, SUM(x.valor_bruto - x.descuento)::float8 AS venta_neta {base} GROUP BY 1 ORDER BY 1"), p).mappings()]
-        canales = [dict(r) for r in c.execute(text(f"SELECT x.canal AS grupo, count(DISTINCT x.producto_id)::int AS items, SUM(x.cantidad)::float8 AS unidades, SUM(x.valor_bruto - x.descuento)::float8 AS venta_neta {base} GROUP BY 1 ORDER BY 4 DESC NULLS LAST"), p).mappings()]
+        canales = [dict(r) for r in c.execute(text(f"SELECT {GRUPO_CANAL} AS grupo, count(DISTINCT x.producto_id)::int AS items, SUM(x.cantidad)::float8 AS unidades, SUM(x.valor_bruto - x.descuento)::float8 AS venta_neta {base} GROUP BY 1 ORDER BY 4 DESC NULLS LAST"), p).mappings()]
         filas = [dict(r) for r in c.execute(text(f"""SELECT x.producto_id, COALESCE(mi.descripcion, '') AS descripcion, COALESCE(mi.categoria || ' - ' || NULLIF(lb.nombre, ''), mi.categoria, '') AS laboratorio,
                                                    SUM(x.cantidad)::float8 AS unidades, SUM(x.valor_bruto - x.descuento)::float8 AS venta_neta
                                                    {base} GROUP BY 1, 2, 3 ORDER BY 4 DESC NULLS LAST, 1 LIMIT {TOPE_FILAS}"""), p).mappings()]
@@ -308,10 +312,9 @@ def _inventario(u, empresa, labs, q, solo_con_stock) -> dict:
     for r in filas:
         r["total"] = r["cedi"] + r["tiendas"]
         r["dias_cobertura"] = round(r["total"] / (r["rotacion"] / 30), 1) if r["rotacion"] > 0 else None      # misma cuenta que Control: unidades / (rotacion mensual / 30)
-    if solo_con_stock:
-        filas = [r for r in filas if r["total"] > 0]
+    filas = [r for r in filas if r["total"] > 0]      # el portal solo muestra lo que tiene existencia (sin opcion de ver el resto)
     k = {"items": len(filas), "cedi": sum(r["cedi"] for r in filas), "tiendas": sum(r["tiendas"] for r in filas), "total": sum(r["total"] for r in filas),
-         "sin_stock": sum(1 for r in filas if r["total"] <= 0 and r["rotacion"] > 0)}
+         "sin_stock": 0}
     return {"kpis": k, "filas": filas, "corte": fecha.isoformat() if fecha else None}
 
 

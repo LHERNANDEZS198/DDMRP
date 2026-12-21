@@ -8,7 +8,7 @@ from sqlalchemy import text
 from .. import correo, limite, proveedores as pv
 from ..db import pg
 from ..security import requiere
-from .proveedor import correo_enlace, crear_enlace
+from .proveedor import _doce_meses, correo_enlace, crear_enlace
 
 router = APIRouter(prefix="/proveedores-admin", tags=["proveedores"], dependencies=[Depends(requiere("admin_proveedores"))])
 EMPRESAS = ("05", "21")
@@ -210,6 +210,59 @@ def registro(proveedor_id: int | None = None, usuario: str = "", evento: str = "
                               ORDER BY id DESC LIMIT :n"""),
                       {"p": proveedor_id, "u": f"%{usuario.strip()}%" if usuario.strip() else None, "e": evento.strip() or None, "o": origen if origen in ("admin", "todo") else "proveedores", "n": n}).mappings()
         return [dict(x) for x in r]
+
+
+# ---- equivalencias de canal -> grupo (lo que ve el proveedor en «Por canal»)
+class CanalGrupo(BaseModel):
+    canal: str
+    grupo: str = ""
+    revisado: bool = False      # el administrador lo toco o lo confirmo: deja de salir como «nuevo»
+
+
+class CanalesIn(BaseModel):
+    empresa: str
+    items: list[CanalGrupo]
+
+
+@router.get("/canales")
+def canales(empresa: str):
+    """Canales reales de venta de la empresa (ultimos 12 meses y los ya equivalentes) con su grupo; lo que no tiene grupo el proveedor lo ve como «Otros»."""
+    if empresa not in EMPRESAS:
+        raise HTTPException(400, "Empresa no valida")
+    d0, _ = _doce_meses()
+    with pg.begin() as c:
+        # los canales que aparecen y aun no tienen equivalencia se registran solos en «Otros» y quedan marcados como nuevos hasta que alguien los revise
+        c.execute(text("""INSERT INTO ddmrp.proveedor_canal_grupo (empresa, canal, grupo, nuevo)
+                          SELECT DISTINCT :e, COALESCE(canal, ''), 'Otros', TRUE FROM ddmrp.rep_venta_mes WHERE empresa = :e AND periodo >= :d
+                          ON CONFLICT (empresa, canal) DO NOTHING"""), {"e": empresa, "d": d0})
+        filas = [dict(r) for r in c.execute(text("""
+            SELECT t.canal, COALESCE(v.venta, 0)::float8 AS venta, COALESCE(cg.grupo, '') AS grupo, COALESCE(cg.nuevo, FALSE) AS nuevo
+            FROM (SELECT DISTINCT COALESCE(canal, '') AS canal FROM ddmrp.rep_venta_mes WHERE empresa = :e AND periodo >= :d
+                  UNION SELECT canal FROM ddmrp.proveedor_canal_grupo WHERE empresa = :e) t
+            LEFT JOIN (SELECT COALESCE(canal, '') AS canal, SUM(valor_bruto - descuento) AS venta FROM ddmrp.rep_venta_mes WHERE empresa = :e AND periodo >= :d GROUP BY 1) v ON v.canal = t.canal
+            LEFT JOIN ddmrp.proveedor_canal_grupo cg ON cg.empresa = :e AND cg.canal = t.canal
+            ORDER BY 4 DESC, 2 DESC, 1"""), {"e": empresa, "d": d0}).mappings()]
+        grupos = [r[0] for r in c.execute(text("SELECT DISTINCT grupo FROM ddmrp.proveedor_canal_grupo WHERE empresa = :e ORDER BY 1"), {"e": empresa}).all()]
+    return {"canales": filas, "grupos": grupos}
+
+
+@router.put("/canales")
+def guardar_canales(b: CanalesIn, request: Request, user=Depends(requiere("admin_proveedores"))):
+    if b.empresa not in EMPRESAS:
+        raise HTTPException(400, "Empresa no valida")
+    n = 0
+    with pg.begin() as c:
+        for it in b.items:
+            g = " ".join(it.grupo.split())
+            if len(g) > 40:
+                raise HTTPException(400, "El nombre del grupo no puede pasar de 40 caracteres")
+            g = g or "Otros"      # vacio = «Otros»
+            c.execute(text("""INSERT INTO ddmrp.proveedor_canal_grupo (empresa, canal, grupo, nuevo) VALUES (:e, :c, :g, FALSE)
+                              ON CONFLICT (empresa, canal) DO UPDATE SET grupo = EXCLUDED.grupo, nuevo = ddmrp.proveedor_canal_grupo.nuevo AND NOT :r"""),
+                      {"e": b.empresa, "c": it.canal, "g": g, "r": it.revisado})
+            n += 1
+    pv.registrar("admin_canales", None, str(user["id"]), f"{b.empresa}: {n} canales", pv.ip_de(request))
+    return {"ok": True, "guardados": n}
 
 
 # ---- correo (copiado del esquema del BPM)

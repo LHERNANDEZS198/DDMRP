@@ -63,7 +63,7 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
   const [desde, setDesde] = useState(tipo === 'consignacion' ? MES_CERRADO : MES_12)
   const [hasta, setHasta] = useState(tipo === 'consignacion' ? MES_CERRADO : MES_HOY)
   const [qTxt, setQTxt] = useState(''); const q = useDebouncedValue(qTxt.trim(), 500)
-  const [canal, setCanal] = useState(''); const [conStock, setConStock] = useState(false); const [soloVentas, setSoloVentas] = useState(false)
+  const [canal, setCanal] = useState(''); const [soloVentas, setSoloVentas] = useState(false)
   const [d, setD] = useState<any>(null); const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [bajando, setBajando] = useState(false)
   const [tiendas, setTiendas] = useState<any>(null)
 
@@ -74,10 +74,9 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
     if (sel.length) p.set('labs', sel.join(','))
     if (q) p.set('q', q)
     if (tipo === 'ventas' && canal) p.set('canal', canal)
-    if (tipo === 'inventario' && conStock) p.set('solo_con_stock', 'true')
     if (tipo === 'consignacion' && soloVentas) p.set('solo_ventas', 'true')
     return p.toString()
-  }, [empresa, desde, hasta, sel, q, canal, conStock, soloVentas, tipo, conPeriodo])
+  }, [empresa, desde, hasta, sel, q, canal, soloVentas, tipo, conPeriodo])
 
   useEffect(() => {
     let vigente = true
@@ -106,7 +105,6 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
           getOptionLabel={o => { const l = labs.find(x => x.codigo === o); return l?.nombre ? `${o} · ${l.nombre}` : o }} renderInput={p => <TextField {...p} label="Laboratorio" />} />}
         <TextField size="small" label="Referencia o descripción" value={qTxt} onChange={e => setQTxt(e.target.value)} sx={{ width: { xs: "100%", sm: 240 } }} autoComplete="off" />
         {tipo === 'ventas' && canal && <Chip label={`Canal: ${canal}`} onDelete={() => setCanal('')} />}
-        {tipo === 'inventario' && <FormControlLabel control={<Switch size="small" checked={conStock} onChange={e => setConStock(e.target.checked)} />} label="Solo con existencia" />}
         {tipo === 'consignacion' && <FormControlLabel control={<Switch size="small" checked={soloVentas} onChange={e => setSoloVentas(e.target.checked)} />} label="Solo con ventas" />}
         <Box sx={{ flex: 1, display: { xs: 'none', sm: 'block' } }} />
         <Button variant="outlined" size="small" startIcon={bajando ? <CircularProgress size={14} /> : <Download />} onClick={excel} disabled={bajando || !d} sx={{ width: { xs: '100%', sm: 'auto' } }}>Descargar Excel</Button>
@@ -138,7 +136,6 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
             <Kpi titulo="Inventario CEDI" valor={ent(k.cedi)} />
             <Kpi titulo="Inventario en tiendas" valor={ent(k.tiendas)} />
             <Kpi titulo="Total" valor={ent(k.total)} />
-            <Kpi titulo="Sin existencia" valor={ent(k.sin_stock)} sub="con rotación" ayuda="Ítems sin unidades en CEDI ni tiendas que sí tienen ventas" />
           </Stack>
           <TablaSimple onFila={verTiendas} cols={[{ k: 'producto_id', h: 'Referencia' }, { k: 'descripcion', h: 'Descripción' }, { k: 'laboratorio', h: 'Laboratorio' }, { k: 'cedi', h: 'CEDI', align: 'right', fmt: ent },
             { k: 'tiendas', h: 'Tiendas', align: 'right', fmt: ent }, { k: 'total', h: 'Total', align: 'right', fmt: ent }, { k: 'rotacion', h: 'Rotación (uds/mes)', align: 'right', fmt: dec },

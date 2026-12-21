@@ -200,16 +200,58 @@ function Correo() {
     </Box>)
 }
 
+function Canales() {
+  const [emp, setEmp] = useState('05'); const [filas, setFilas] = useState<{ canal: string; venta: number; grupo: string; nuevo: boolean; revisado?: boolean }[]>([]); const [grupos, setGrupos] = useState<string[]>([])
+  const [msg, setMsg] = useState(''); const [sucio, setSucio] = useState(false); const [cargando, setCargando] = useState(false)
+  const cargar = useCallback(() => {
+    setCargando(true); setMsg('')
+    api('/proveedores-admin/canales?empresa=' + emp).then(r => { setFilas(r.canales); setGrupos(r.grupos); setSucio(false) }).catch((x: any) => setMsg('Error: ' + x.message)).finally(() => setCargando(false))
+  }, [emp])
+  useEffect(() => { cargar() }, [cargar])
+  const opciones = useMemo(() => Array.from(new Set([...grupos, ...filas.map(f => f.grupo).filter(Boolean), 'Digital', 'Otros'])).sort(), [grupos, filas])
+  const poner = (canal: string, grupo: string) => { setFilas(fs => fs.map(f => f.canal === canal ? { ...f, grupo, revisado: true } : f)); setSucio(true) }
+  const confirmar = (canal: string) => { setFilas(fs => fs.map(f => f.canal === canal ? { ...f, revisado: true } : f)); setSucio(true) }
+  const guardar = async () => {
+    try { const r = await api('/proveedores-admin/canales', { method: 'PUT', body: JSON.stringify({ empresa: emp, items: filas.map(f => ({ canal: f.canal, grupo: f.grupo, revisado: !!f.revisado })) }) }); setMsg(`Guardado (${r.guardados} canales).`); setSucio(false); cargar() }
+    catch (x: any) { setMsg('Error: ' + x.message) }
+  }
+  const sin = filas.filter(f => f.nuevo && !f.revisado).length
+  return (
+    <Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>El proveedor nunca ve el canal real, solo el grupo que pongas aquí en «Por canal» de Ventas. Los canales nuevos quedan solos en «Otros» y marcados «Nuevo» hasta que los revises (cambia el grupo o toca «Nuevo» para confirmar que «Otros» está bien). Un mismo nombre de grupo junta varios canales.</Typography>
+      <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', flexWrap: 'wrap' }} useFlexGap>
+        <TextField select size="small" label="Empresa" value={emp} onChange={e => setEmp(e.target.value)} sx={{ width: 140 }}>{Object.entries(EMPRESAS).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}</TextField>
+        <Button variant="contained" size="small" disabled={!sucio || cargando} onClick={guardar}>Guardar</Button>
+        <Tooltip title="Recargar"><IconButton size="small" onClick={cargar}><Refresh fontSize="small" /></IconButton></Tooltip>
+        {sin > 0 && <Chip size="small" color="warning" label={`${sin} nuevo${sin === 1 ? '' : 's'} por revisar (mientras tanto salen como «Otros»)`} />}
+      </Stack>
+      {msg && <Alert severity={msg.startsWith('Error') ? 'error' : 'success'} onClose={() => setMsg('')} sx={{ mb: 1 }}>{msg}</Alert>}
+      <Table size="small" sx={{ maxWidth: 760 }}>
+        <TableHead><TableRow><TableCell>Canal real (solo lo ves tú)</TableCell><TableCell align="right">Venta 12 meses</TableCell><TableCell sx={{ width: 260 }}>Grupo que ve el proveedor</TableCell></TableRow></TableHead>
+        <TableBody>
+          {filas.map(f => (
+            <TableRow key={f.canal} hover>
+              <TableCell>{f.canal || '(sin canal)'} {f.nuevo && !f.revisado && <Chip size="small" color="warning" label="Nuevo" onClick={() => confirmar(f.canal)} sx={{ ml: 1 }} />}</TableCell>
+              <TableCell align="right">{Math.round(f.venta).toLocaleString('es-CO')}</TableCell>
+              <TableCell><Autocomplete freeSolo size="small" options={opciones} value={f.grupo} inputValue={f.grupo} onInputChange={(_, v) => v !== f.grupo && poner(f.canal, v)} onChange={(_, v) => poner(f.canal, v ?? '')}
+                renderInput={p => <TextField {...p} placeholder="Otros" />} /></TableCell>
+            </TableRow>))}
+          {!filas.length && !cargando && <TableRow><TableCell colSpan={3}><Typography color="text.secondary">Sin canales de venta para esta empresa.</Typography></TableCell></TableRow>}
+        </TableBody>
+      </Table>
+    </Box>)
+}
+
 export default function Proveedores() {
   useDocumentTitle('Proveedores')
   const [tab, setTab] = useState('usuarios')
-  const T = useMemo(() => ({ usuarios: <Usuarios />, registro: <Registro />, correo: <Correo /> }), [])
+  const T = useMemo(() => ({ usuarios: <Usuarios />, registro: <Registro />, correo: <Correo />, canales: <Canales /> }), [])
   return (
     <Box sx={{ p: { xs: 1, md: 2 }, overflow: 'auto', height: '100%' }}>
       <Typography variant="h6" sx={{ fontWeight: 700 }}>Proveedores</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Cuentas externas con acceso de solo lectura a los datos de sus laboratorios.</Typography>
       <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-        <Tab value="usuarios" label="Usuarios" /><Tab value="registro" label="Registro de accesos" /><Tab value="correo" label="Correo" />
+        <Tab value="usuarios" label="Usuarios" /><Tab value="registro" label="Registro de accesos" /><Tab value="canales" label="Canales" /><Tab value="correo" label="Correo" />
       </Tabs>
       {(T as any)[tab]}
     </Box>)

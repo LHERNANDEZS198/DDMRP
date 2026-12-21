@@ -44,6 +44,10 @@ DDL = [
     """CREATE TABLE IF NOT EXISTS ddmrp.proveedor_log (
          id BIGSERIAL PRIMARY KEY, proveedor_id INT, usuario TEXT, evento TEXT NOT NULL, detalle TEXT, ip TEXT, fecha TIMESTAMPTZ NOT NULL DEFAULT now())""",
     "CREATE INDEX IF NOT EXISTS idx_proveedor_log_fecha ON ddmrp.proveedor_log (fecha DESC)",
+    # equivalencias de canal -> grupo que se le muestra al proveedor (los canales sin equivalencia salen como "Otros")
+    """CREATE TABLE IF NOT EXISTS ddmrp.proveedor_canal_grupo (
+         empresa TEXT NOT NULL, canal TEXT NOT NULL, grupo TEXT NOT NULL, PRIMARY KEY (empresa, canal))""",
+    "ALTER TABLE ddmrp.proveedor_canal_grupo ADD COLUMN IF NOT EXISTS nuevo BOOLEAN NOT NULL DEFAULT FALSE",      # TRUE = apareció solo y nadie lo ha revisado
 ]
 
 
