@@ -4,13 +4,13 @@ import PersonOutline from '@mui/icons-material/PersonOutline'
 import LockOutlined from '@mui/icons-material/LockOutlined'
 import Visibility from '@mui/icons-material/Visibility'
 import VisibilityOff from '@mui/icons-material/VisibilityOff'
-import { login, loginProveedor, api } from './api'
+import { login, loginProveedor, api, RUTA_PROVEEDOR } from './api'
 import { VERDE } from './theme'
 
-export default function Login({ onOk }: { onOk: () => void }) {
+export default function Login({ onOk, modo = 'personal' }: { onOk: () => void; modo?: 'personal' | 'proveedor' }) {
   const [u, setU] = useState(''); const [p, setP] = useState(''); const [ver, setVer] = useState(false)
   const [aviso] = useState(() => { try { const m = sessionStorage.getItem('aviso_sesion') || ''; sessionStorage.removeItem('aviso_sesion'); return m } catch { return '' } })
-  const [prov, setProv] = useState(false); const [olvide, setOlvide] = useState(false); const [msg, setMsg] = useState('')
+  const prov = modo === 'proveedor'; const [olvide, setOlvide] = useState(false); const [msg, setMsg] = useState('')
   const [err, setErr] = useState(''); const [cargando, setCargando] = useState(false)
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setCargando(true)
@@ -43,10 +43,12 @@ export default function Login({ onOk }: { onOk: () => void }) {
           {olvide
             ? <Button variant="contained" size="large" disabled={cargando || !u} onClick={pedirEnlace}>{cargando ? 'Enviando…' : 'Enviarme el enlace'}</Button>
             : <Button type="submit" variant="contained" size="large" disabled={cargando || !u || !p}>{cargando ? 'Entrando…' : 'Entrar'}</Button>}
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-            <Button size="small" onClick={() => { setProv(!prov); setOlvide(false); setErr(''); setMsg('') }}>{prov ? 'Soy del equipo Funat' : 'Acceso para proveedores'}</Button>
-            {prov && <Button size="small" onClick={() => { setOlvide(!olvide); setErr(''); setMsg('') }}>{olvide ? 'Volver' : '¿Olvidaste tu clave?'}</Button>}
-          </Box>
+          {!prov && <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button size="small" href={RUTA_PROVEEDOR}>Acceso para proveedores</Button>
+          </Box>}
+          {prov && <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button size="small" onClick={() => { setOlvide(!olvide); setErr(''); setMsg('') }}>{olvide ? 'Volver' : '¿Olvidaste tu clave?'}</Button>
+          </Box>}
         </Box>
       </Paper>
     </Box>)

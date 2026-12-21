@@ -98,14 +98,17 @@ def crear_enlace(proveedor_id: int, horas: float) -> str:
 
 
 def correo_enlace(u: dict, enlace: str, horas: float, invitacion: bool) -> tuple[bool, str]:
+    base = correo.config().get("app_url", "").rstrip("/")
+    portal = f"{base}/portal-proveedores" if base else ""
     cuando = f"{int(horas)} horas" if horas >= 2 else "1 hora"
     titulo = "Crea tu clave de acceso" if invitacion else "Restablece tu clave"
     intro = "Se creo tu acceso al portal de proveedores de Laboratorios Funat." if invitacion else "Recibimos una solicitud para restablecer tu clave del portal de proveedores de Laboratorios Funat."
     html = (f"<div style='font-family:Arial,sans-serif;font-size:14px;color:#222'><p>Hola {u['nombre'] or u['usuario']},</p><p>{intro}</p>"
             f"<p><a href='{enlace}' style='background:#4a7c2a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none'>{titulo}</a></p>"
             f"<p>Tu usuario es <b>{u['usuario']}</b>. El enlace sirve una sola vez y vence en {cuando}.</p>"
+            + (f"<p>Despues, entra siempre por <a href='{portal}'>{portal}</a></p>" if portal else "") +
             f"<p style='color:#666'>Si no lo pediste, ignora este correo: tu clave no cambia.</p></div>")
-    texto = f"Hola {u['nombre'] or u['usuario']},\n\n{intro}\n\n{titulo}: {enlace}\n\nTu usuario es {u['usuario']}. El enlace sirve una sola vez y vence en {cuando}.\nSi no lo pediste, ignora este correo."
+    texto = f"Hola {u['nombre'] or u['usuario']},\n\n{intro}\n\n{titulo}: {enlace}\n\nTu usuario es {u['usuario']}. El enlace sirve una sola vez y vence en {cuando}.\nSi no lo pediste, ignora este correo." + (f"\nPara entrar al portal: {portal}" if portal else "")
     return correo.enviar(u["correo"], f"Laboratorios Funat · {titulo}", html, texto)
 
 

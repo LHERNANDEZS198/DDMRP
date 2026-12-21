@@ -1,7 +1,7 @@
 import { ReactElement, Suspense, lazy, useEffect, useState } from 'react'
 import { Route, Routes, Navigate } from 'react-router-dom'
 import { Box, Button, CircularProgress, Typography } from '@mui/material'
-import { api, hasToken, logout, esProveedor } from './api'
+import { api, hasToken, logout, esProveedor, RUTA_PROVEEDOR } from './api'
 import Login from './Login'
 import Shell from './Shell'
 import { EmpresaProvider } from './Empresa'
@@ -95,7 +95,7 @@ export default function App() {
   useEffect(() => { if (ok && !esProveedor()) api('/auth/me').then(setYo).catch(() => {}) }, [ok])
   const cargandoPortal = <Box sx={{ display: 'grid', placeItems: 'center', height: '100vh' }}><CircularProgress /></Box>
   if (location.pathname === '/restablecer-clave') return <Suspense fallback={cargandoPortal}><RestablecerClave /></Suspense>      // enlace del correo: pantalla publica
-  if (!ok) return <Login onOk={() => setOk(true)} />
+  if (!ok) return <Login modo={location.pathname === RUTA_PROVEEDOR ? 'proveedor' : 'personal'} onOk={() => setOk(true)} />
   if (esProveedor()) return <Suspense fallback={cargandoPortal}><ProveedorApp /></Suspense>      // cuenta de proveedor: su portal, sin el menu ni los contextos del personal
   if (!yo) return <Box sx={{ display: 'grid', placeItems: 'center', height: '100vh' }}><CircularProgress /></Box>
   return (

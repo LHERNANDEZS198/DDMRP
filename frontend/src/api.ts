@@ -2,7 +2,9 @@ let token = localStorage.getItem('token') || ''
 export const setToken = (t: string) => { token = t; localStorage.setItem('token', t) }
 export const hasToken = () => !!token
 export const getUser = () => localStorage.getItem('user') || ''
-export const logout = () => { ['token', 'user', 'token_admin', 'user_admin'].forEach(k => localStorage.removeItem(k)); location.reload() }
+/** Direccion propia del portal de proveedores: es la que se les entrega, y a la que vuelven al salir, al vencer la sesion o al crear la clave. */
+export const RUTA_PROVEEDOR = '/portal-proveedores'
+export const logout = () => { const prov = esProveedor(); ['token', 'user', 'token_admin', 'user_admin'].forEach(k => localStorage.removeItem(k)); location.href = prov ? RUTA_PROVEEDOR : '/' }
 
 /** Modo "ver como perfil": se guarda el token del administrador y se entra con uno temporal del perfil elegido (sin reloj). */
 export const enPrueba = () => !!localStorage.getItem('token_admin')
@@ -49,7 +51,9 @@ async function sesionVencida(r: Response) {
   let m = 'Tu sesión venció, entra de nuevo.'
   try { const j = JSON.parse(await r.clone().text()); if (typeof j.detail === 'string' && j.detail) m = j.detail } catch { /* sin detalle */ }
   try { sessionStorage.setItem('aviso_sesion', m + ' (' + new Date().toLocaleTimeString('es-CO') + ')') } catch { /* sin almacenamiento */ }
-  localStorage.removeItem('token'); location.reload()
+  const prov = esProveedor()
+  localStorage.removeItem('token')
+  if (prov && location.pathname !== RUTA_PROVEEDOR) location.href = RUTA_PROVEEDOR; else location.reload()
 }
 
 export async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {

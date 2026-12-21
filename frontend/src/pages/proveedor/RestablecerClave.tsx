@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Alert, Box, Button, Paper, TextField } from '@mui/material'
-import { api } from '../../api'
+import { api, RUTA_PROVEEDOR } from '../../api'
 import { VERDE } from '../../theme'
 
 // Pantalla publica del enlace del correo: /restablecer-clave?token=...  El enlace sirve una sola vez.
@@ -23,7 +23,7 @@ export default function RestablecerClave() {
           <Box sx={{ fontSize: 20, fontWeight: 700 }}>Crea tu clave</Box>
           {ok ? <>
             <Alert severity="success">Listo, tu clave quedó guardada.</Alert>
-            <Button variant="contained" href="/">Ir a iniciar sesión</Button>
+            <Button variant="contained" href={RUTA_PROVEEDOR}>Ir a iniciar sesión</Button>
           </> : <>
             {!token && <Alert severity="error">El enlace no trae el código. Abre el enlace completo del correo.</Alert>}
             {err && <Alert severity="error">{err}</Alert>}
