@@ -124,9 +124,9 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
             <Lineas periodos={d.serie.map((s: any) => s.periodo)} series={[{ nombre: 'Venta neta', color: COLOR.azul, valores: d.serie.map((s: any) => s.venta_neta) }]} fmt={v => MM(v)} fmtEje={v => (v / 1e6).toLocaleString('es-CO', { maximumFractionDigits: 0 })} sinLeyenda />
           </Paper>
           <Typography sx={{ fontWeight: 700 }}>Por canal <Typography component="span" variant="caption" color="text.secondary">(clic para filtrar)</Typography></Typography>
-          <TablaSimple onFila={r => setCanal(canal === r.grupo ? '' : r.grupo)} cols={[{ k: 'grupo', h: 'Canal', fmt: v => v || '(sin canal)' }, { k: 'items', h: 'Ítems', align: 'right', fmt: ent }, { k: 'unidades', h: 'Unidades', align: 'right', fmt: ent }, { k: 'venta_neta', h: 'Venta neta', align: 'right', fmt: pesos }]} filas={d.canales} />
+          <TablaSimple onFila={r => setCanal(canal === r.grupo ? '' : r.grupo)} cols={[{ k: 'grupo', h: 'Canal', fmt: v => v || '(sin canal)' }, { k: 'items', h: 'Ítems', align: 'right', fmt: ent }, { k: 'unidades', h: 'Uds vendidas', align: 'right', fmt: ent }, { k: 'venta_neta', h: 'Venta neta', align: 'right', fmt: pesos }]} filas={d.canales} />
           <Typography sx={{ fontWeight: 700 }}>Por producto</Typography>
-          <TablaSimple cols={[{ k: 'producto_id', h: 'Referencia' }, { k: 'descripcion', h: 'Descripción' }, { k: 'laboratorio', h: 'Laboratorio' }, { k: 'unidades', h: 'Unidades', align: 'right', fmt: ent }, { k: 'venta_neta', h: 'Venta neta', align: 'right', fmt: pesos }, { k: 'unidades_mes', h: 'Und prom. mensual', align: 'right', fmt: v => (+v).toLocaleString('es-CO', { maximumFractionDigits: 1 }) }, { k: 'venta_mes', h: 'Venta prom. mensual', align: 'right', fmt: pesos }]} filas={d.filas} />
+          <TablaSimple cols={[{ k: 'producto_id', h: 'Referencia' }, { k: 'descripcion', h: 'Descripción' }, { k: 'laboratorio', h: 'Laboratorio' }, { k: 'unidades', h: 'Uds vendidas', align: 'right', fmt: ent }, { k: 'venta_neta', h: 'Venta neta', align: 'right', fmt: pesos }, { k: 'unidades_mes', h: 'Uds vendidas prom. mensual', align: 'right', fmt: v => (+v).toLocaleString('es-CO', { maximumFractionDigits: 1 }) }, { k: 'venta_mes', h: 'Venta prom. mensual', align: 'right', fmt: pesos }]} filas={d.filas} />
           {d.actualizado && <Typography variant="caption" color="text.secondary">Ventas actualizadas al {fecha(d.actualizado)}.</Typography>}
         </>}
 
@@ -138,7 +138,7 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
             <Kpi titulo="Total" valor={ent(k.total)} />
           </Stack>
           <TablaSimple onFila={verTiendas} cols={[{ k: 'producto_id', h: 'Referencia' }, { k: 'descripcion', h: 'Descripción' }, { k: 'laboratorio', h: 'Laboratorio' }, { k: 'cedi', h: 'CEDI', align: 'right', fmt: ent },
-            { k: 'tiendas', h: 'Tiendas', align: 'right', fmt: ent }, { k: 'total', h: 'Total', align: 'right', fmt: ent }, { k: 'rotacion', h: 'Rotación (uds/mes)', align: 'right', fmt: dec },
+            { k: 'tiendas', h: 'Tiendas', align: 'right', fmt: ent }, { k: 'total', h: 'Total', align: 'right', fmt: ent }, { k: 'rotacion', h: 'Rotación (uds vendidas/mes, prom. 3 meses)', align: 'right', fmt: dec },
             { k: 'dias_cobertura', h: 'Días de cobertura', align: 'right', fmt: (v, r) => v == null ? '' : <Chip size="small" color={r.total <= 0 ? 'error' : v < 15 ? 'warning' : 'default'} label={dec(v)} /> }]} filas={d.filas} />
           <Typography variant="caption" color="text.secondary">Clic en un ítem para ver su inventario por tienda.{d.corte ? ` Inventario al ${d.corte}.` : ''}</Typography>
         </>}

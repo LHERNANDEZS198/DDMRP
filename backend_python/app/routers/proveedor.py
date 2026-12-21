@@ -195,6 +195,14 @@ def _mes_cerrado() -> str:
     return f"{h.year - 1}12" if h.month == 1 else f"{h.year}{h.month - 1:02d}"
 
 
+def _tres_meses() -> tuple[str, str]:
+    """Ultimos 3 meses cerrados (desde, hasta) para la rotacion del inventario."""
+    h = date.today()
+    ym = h.year * 12 + h.month - 1            # mes en curso (base 0)
+    f = lambda n: f"{n // 12}{n % 12 + 1:02d}"
+    return f(ym - 3), f(ym - 1)
+
+
 def _like(q: str | None) -> str | None:
     q = (q or "").strip()
     return f"%{q}%" if q else None
@@ -286,24 +294,25 @@ def ventas(request: Request, empresa: str, desde: str | None = None, hasta: str 
 @router.get("/ventas/excel")
 def ventas_excel(request: Request, empresa: str, desde: str | None = None, hasta: str | None = None, labs: str | None = None, q: str | None = None, canal: str | None = None, u=Depends(pv.proveedor_al_dia)):
     d = _ventas(u, empresa, desde, hasta, labs, q, canal)
-    hojas = [("Ventas por producto", ["Referencia", "Descripción", "Laboratorio", "Unidades", "Venta neta", "Unidades prom. mensual", "Venta neta prom. mensual"],
+    hojas = [("Ventas por producto", ["Referencia", "Descripción", "Laboratorio", "Uds vendidas", "Venta neta", "Uds vendidas prom. mensual", "Venta neta prom. mensual"],
               [[r["producto_id"], r["descripcion"], r["laboratorio"], r["unidades"], r["venta_neta"], round(r["unidades_mes"], 2), round(r["venta_mes"], 2)] for r in d["filas"]]),
-             ("Por mes", ["Periodo", "Unidades", "Venta neta"], [[r["periodo"], r["unidades"], r["venta_neta"]] for r in d["serie"]]),
-             ("Por canal", ["Canal", "Ítems", "Unidades", "Venta neta"], [[r["grupo"], r["items"], r["unidades"], r["venta_neta"]] for r in d["canales"]])]
+             ("Por mes", ["Periodo", "Uds vendidas", "Venta neta"], [[r["periodo"], r["unidades"], r["venta_neta"]] for r in d["serie"]]),
+             ("Por canal", ["Canal", "Ítems", "Uds vendidas", "Venta neta"], [[r["grupo"], r["items"], r["unidades"], r["venta_neta"]] for r in d["canales"]])]
     return _excel("Ventas", hojas, u, empresa, f"{d['desde']}-{d['hasta']} labs={labs or ''} q={q or ''} canal={canal or ''}", request)
 
 
 # ---------------------------------------------------------------- 2. inventario
 def _inventario(u, empresa, labs, q, solo_con_stock) -> dict:
     L = _ctx(u, "inventario", empresa, labs)
-    p = {"emp": empresa, "labs": L, "q": _like(q)}
+    d3, h3 = _tres_meses()
+    p = {"emp": empresa, "labs": L, "q": _like(q), "d3": d3, "h3": h3}
     sql = f"""SELECT mi.producto_id, COALESCE(mi.descripcion, '') AS descripcion, COALESCE(mi.categoria || ' - ' || NULLIF(lb.nombre, ''), mi.categoria, '') AS laboratorio,
-                     COALESCE(ic.disp, 0)::float8 AS cedi, COALESCE(it.disp, 0)::float8 AS tiendas, COALESCE(ad.adu, 0)::float8 AS rotacion
+                     COALESCE(ic.disp, 0)::float8 AS cedi, COALESCE(it.disp, 0)::float8 AS tiendas, GREATEST(COALESCE(ad.adu, 0), 0)::float8 AS rotacion
               FROM ddmrp.maestro_item mi
               LEFT JOIN ddmrp.laboratorio lb ON lb.empresa = mi.empresa AND lb.codigo = mi.categoria
               LEFT JOIN (SELECT producto_id, SUM(disponible) AS disp FROM ddmrp.inventario_cedi WHERE empresa = :emp GROUP BY 1) ic ON ic.producto_id = mi.producto_id
               LEFT JOIN (SELECT producto_id, SUM(disponible) AS disp FROM ddmrp.inventario_actual WHERE empresa = :emp GROUP BY 1) it ON it.producto_id = mi.producto_id
-              LEFT JOIN (SELECT producto_id, SUM(adu) AS adu FROM ddmrp.sugerencias_cedi WHERE ejecucion_id = {ULTIMA} AND empresa = :emp GROUP BY 1) ad ON ad.producto_id = mi.producto_id
+              LEFT JOIN (SELECT producto_id, SUM(cantidad) / 3.0 AS adu FROM ddmrp.rep_venta_mes WHERE empresa = :emp AND periodo BETWEEN :d3 AND :h3 GROUP BY 1) ad ON ad.producto_id = mi.producto_id
               WHERE mi.empresa = :emp AND mi.categoria = ANY(:labs) AND {en_informes('mi')} AND (CAST(:q AS text) IS NULL OR mi.producto_id ILIKE :q OR mi.descripcion ILIKE :q)
               ORDER BY 3, 1 LIMIT {TOPE_FILAS}"""
     with pg.connect() as c:
@@ -311,7 +320,7 @@ def _inventario(u, empresa, labs, q, solo_con_stock) -> dict:
         fecha = c.execute(text("SELECT max(fecha_corte) FROM ddmrp.inventario_cedi WHERE empresa = :e"), {"e": empresa}).scalar()
     for r in filas:
         r["total"] = r["cedi"] + r["tiendas"]
-        r["dias_cobertura"] = round(r["total"] / (r["rotacion"] / 30), 1) if r["rotacion"] > 0 else None      # misma cuenta que Control: unidades / (rotacion mensual / 30)
+        r["dias_cobertura"] = round(r["total"] / (r["rotacion"] / 30), 1) if r["rotacion"] > 0 else None      # rotacion = ventas totales (CEDI + tiendas, todos los canales) de los ultimos 3 meses cerrados / 3; cobertura = existencia total / (rotacion / 30)
     filas = [r for r in filas if r["total"] > 0]      # el portal solo muestra lo que tiene existencia (sin opcion de ver el resto)
     k = {"items": len(filas), "cedi": sum(r["cedi"] for r in filas), "tiendas": sum(r["tiendas"] for r in filas), "total": sum(r["total"] for r in filas),
          "sin_stock": 0}
@@ -342,7 +351,7 @@ def inventario_tiendas(request: Request, empresa: str, producto_id: str, u=Depen
 @router.get("/inventario/excel")
 def inventario_excel(request: Request, empresa: str, labs: str | None = None, q: str | None = None, solo_con_stock: bool = False, u=Depends(pv.proveedor_al_dia)):
     d = _inventario(u, empresa, labs, q, solo_con_stock)
-    hojas = [("Inventario", ["Referencia", "Descripción", "Laboratorio", "CEDI", "Tiendas", "Total", "Rotación (uds/mes)", "Días de cobertura"],
+    hojas = [("Inventario", ["Referencia", "Descripción", "Laboratorio", "CEDI", "Tiendas", "Total", "Rotación (uds vendidas/mes, prom. 3 meses)", "Días de cobertura"],
               [[r["producto_id"], r["descripcion"], r["laboratorio"], r["cedi"], r["tiendas"], r["total"], r["rotacion"], r["dias_cobertura"]] for r in d["filas"]])]
     return _excel("Inventario", hojas, u, empresa, f"labs={labs or ''} q={q or ''}", request)
 
