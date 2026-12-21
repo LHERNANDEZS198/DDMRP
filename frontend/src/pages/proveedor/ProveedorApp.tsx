@@ -19,7 +19,7 @@ function CambiarClave({ forzado, onListo, onCerrar }: { forzado: boolean; onList
     try { await api('/proveedor/clave', { method: 'POST', body: JSON.stringify({ actual, nueva }) }); onListo() } catch (x: any) { setErr(x.message) } finally { setCargando(false) }
   }
   return (
-    <Dialog open maxWidth="xs" fullWidth onClose={forzado ? undefined : onCerrar}>
+    <Dialog open maxWidth="xs" fullWidth scroll="body" onClose={forzado ? undefined : onCerrar}>
       <DialogTitle>{forzado ? 'Crea tu clave personal' : 'Cambiar clave'}</DialogTitle>
       <DialogContent sx={{ display: 'grid', gap: 2, pt: '8px !important' }}>
         {forzado && <Alert severity="info">Entraste con una clave temporal. Define una clave propia para continuar.</Alert>}
@@ -46,23 +46,23 @@ export default function ProveedorApp() {
   if (!yo) return <Box sx={{ display: 'grid', placeItems: 'center', height: '100vh' }}><CircularProgress /></Box>
   const e = yo.empresas.find(x => x.empresa === emp)
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#f5f7f0' }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: '#f5f7f0', overflowX: 'clip' }}>
       <AppBar position="static" color="primary">
-        <Toolbar variant="dense" sx={{ gap: 1.5, flexWrap: 'wrap', py: .5 }}>
+        <Toolbar variant="dense" disableGutters sx={{ gap: { xs: .75, sm: 1.5 }, flexWrap: 'wrap', py: .5, px: { xs: 1, sm: 2 } }}>
           <Box component="img" src="/logo-sersa.jpeg" alt="Laboratorios Funat" sx={{ height: 30, bgcolor: '#fff', borderRadius: 1, p: .3 }} />
-          <Typography sx={{ fontWeight: 700 }}>Portal de proveedores</Typography>
+          <Typography noWrap sx={{ fontWeight: 700, fontSize: { xs: 15, sm: 20 } }}>Portal de proveedores</Typography>
           <Box sx={{ flex: 1 }} />
           {yo.empresas.length > 1 && (
             <Select size="small" value={emp} onChange={ev => setEmp(ev.target.value)} sx={{ bgcolor: '#fff', height: 32 }}>
               {yo.empresas.map(x => <MenuItem key={x.empresa} value={x.empresa}>{x.nombre}</MenuItem>)}
             </Select>)}
-          <Typography variant="body2">{yo.nombre || getUser()}</Typography>
-          {!yo.vista_previa && <Button color="inherit" size="small" onClick={() => setClave(true)}>Cambiar clave</Button>}
-          <Button color="inherit" size="small" onClick={logout}>Salir</Button>
+          <Typography variant="body2" noWrap sx={{ display: { xs: 'none', md: 'block' }, maxWidth: 220 }}>{yo.nombre || getUser()}</Typography>
+          {!yo.vista_previa && <Button color="inherit" size="small" onClick={() => setClave(true)} sx={{ minWidth: 0 }}>Cambiar clave</Button>}
+          <Button color="inherit" size="small" onClick={logout} sx={{ minWidth: 0 }}>Salir</Button>
         </Toolbar>
       </AppBar>
       {enPrueba() && <Alert severity="warning" sx={{ borderRadius: 0 }} action={<Button color="inherit" size="small" onClick={volverDeProveedor}>Volver a mi sesión</Button>}>Vista previa: estás viendo el portal como {yo.nombre || yo.usuario}. Solo lectura.</Alert>}
-      <Box sx={{ maxWidth: 1400, mx: 'auto', p: { xs: 1, md: 2 } }}>
+      <Box sx={{ maxWidth: 1400, mx: 'auto', p: { xs: 1, md: 2 }, minWidth: 0 }}>
         {!yo.empresas.length || !yo.reportes.length
           ? <Alert severity="info">Tu usuario todavía no tiene laboratorios o reportes habilitados. Comunícate con Laboratorios Funat.</Alert>
           : <>
@@ -70,7 +70,7 @@ export default function ProveedorApp() {
               <Typography variant="caption" color="text.secondary">Tus laboratorios{yo.empresas.length > 1 ? ` en ${e?.nombre}` : ''}:</Typography>
               {e?.labs.map(l => <Tooltip key={l.codigo} title={l.nombre}><Chip size="small" label={l.nombre ? `${l.codigo} · ${l.nombre}` : l.codigo} /></Tooltip>)}
             </Stack>
-            <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 1.5, borderBottom: 1, borderColor: 'divider' }} textColor="inherit" TabIndicatorProps={{ style: { background: VERDE } }}>
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ mb: 1.5, borderBottom: 1, borderColor: 'divider', minHeight: 44, '& .MuiTab-root': { minWidth: 0, px: { xs: 1.5, sm: 2 } } }} textColor="inherit" TabIndicatorProps={{ style: { background: VERDE } }}>
               {yo.reportes.map(r => <Tab key={r} value={r} label={NOMBRES[r] ?? r} />)}
             </Tabs>
             {e && tab && !yo.debe_cambiar && <Reporte key={emp + tab + ver} tipo={tab} empresa={emp} labs={e.labs} verCostos={yo.ver_costos} sel={selLabs[emp] ?? []} setSel={v => setSelLabs(m => ({ ...m, [emp]: v }))} />}

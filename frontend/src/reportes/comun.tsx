@@ -102,8 +102,8 @@ export function Lineas({ periodos, series, fmt, fmtEje, alto = 260, techo, piso,
         <Box sx={{ display: 'flex', gap: 2, fontSize: 12, mb: .5, flexWrap: 'wrap' }}>
           {series.map(s => <span key={s.nombre} style={{ color: TINTA2 }}><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 5, background: s.color, marginRight: 5 }} />{s.nombre}</span>)}
         </Box>)}
-      <svg width={W} height={H} role="img" onMouseLeave={() => setHover(null)}
-        onMouseMove={e => { const r = (e.currentTarget as SVGElement).getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - M.l) / (pw || 1)) * (n - 1)); setHover(i >= 0 && i < n ? i : null) }}>
+      <svg width={W} height={H} role="img" style={{ display: 'block', touchAction: 'pan-y' }} onPointerLeave={() => setHover(null)}
+        onPointerMove={e => { const r = (e.currentTarget as SVGElement).getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - M.l) / (pw || 1)) * (n - 1)); setHover(i >= 0 && i < n ? i : null) }}>
         {ticks.map(t => <g key={t}><line x1={M.l} x2={W - M.r} y1={y(t)} y2={y(t)} stroke={REJILLA} /><text x={M.l - 8} y={y(t) + 4} fontSize="11" textAnchor="end" fill={TINTA2}>{eje(t)}</text></g>)}
         {periodos.map((p, i) => i % paso === 0 && <text key={p} x={x(i)} y={H - 8} fontSize="11" textAnchor="middle" fill={TINTA2}>{etq(i)}</text>)}
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={M.t} y2={H - M.b} stroke="#9aa28f" strokeDasharray="3 3" />}

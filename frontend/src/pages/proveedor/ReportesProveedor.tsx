@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Paper, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Typography } from '@mui/material'
+import { Alert, Autocomplete, Box, Button, Chip, MenuItem, ToggleButton, useMediaQuery, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Paper, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Typography } from '@mui/material'
 import Download from '@mui/icons-material/Download'
 import { api, bajar } from '../../api'
 import { useDebouncedValue } from '../../hooks'
 import { Kpi, Lineas, COLOR, MM, ent, mesLargo } from '../../reportes/comun'
+import theme from '../../theme'
 
 // Los cuatro reportes del portal de proveedor. Todos piden la empresa y (opcional) un recorte de laboratorios; el servidor siempre aplica SUS laboratorios.
 type Lab = { codigo: string; nombre: string }
@@ -41,6 +42,43 @@ function TablaSimple({ cols, filas: todas, onFila, vacio }: { cols: Col[]; filas
     })
   }, [todas, activo?.k, activo?.dir])
   const clic = (k: string) => setOrden(o => !o || o.k !== k ? { k, dir: 'asc' } : o.dir === 'asc' ? { k, dir: 'desc' } : null)
+  const celular = useMediaQuery(theme.breakpoints.down('sm'))
+  const [cuantas, setCuantas] = useState(30)
+  if (celular) {
+    // En el celular una tabla de 6-10 columnas no cabe: cada fila es una tarjeta (la primera columna de titulo, el resto en dos columnas) y el orden se elige en un selector.
+    const c0 = cols[0]; const c1 = cols.length > 1 && cols[1].k === 'descripcion' ? cols[1] : null
+    const campos = cols.slice(c1 ? 2 : 1)
+    const tope = Math.min(MAX_FILAS, cuantas)
+    return (
+      <Box>
+        <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center' }}>
+          <TextField select size="small" label="Ordenar por" value={activo?.k ?? ''} onChange={e => setOrden(e.target.value ? { k: e.target.value, dir: orden?.dir ?? 'asc' } : null)} sx={{ flex: 1, minWidth: 0 }}>
+            <MenuItem value="">Sin orden</MenuItem>{cols.map(c => <MenuItem key={c.k} value={c.k}>{c.h}</MenuItem>)}
+          </TextField>
+          <ToggleButton size="small" value="dir" selected={activo?.dir === 'desc'} disabled={!activo} onChange={() => activo && setOrden({ k: activo.k, dir: activo.dir === 'asc' ? 'desc' : 'asc' })} sx={{ textTransform: 'none', whiteSpace: 'nowrap', height: 40 }}>
+            {activo?.dir === 'desc' ? '↓ Mayor a menor' : '↑ Menor a mayor'}</ToggleButton>
+        </Stack>
+        <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'minmax(0, 1fr)' }}>
+          {filas.slice(0, tope).map((r, i) => (
+            <Paper key={i} variant="outlined" onClick={onFila ? () => onFila(r) : undefined} sx={{ p: 1.25, cursor: onFila ? 'pointer' : 'default', minWidth: 0, '&:active': onFila ? { bgcolor: '#f0f3e8' } : {} }}>
+              <Typography sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{c0.fmt ? c0.fmt(r[c0.k], r) : r[c0.k]}</Typography>
+              {c1 && <Typography variant="body2" color="text.secondary" sx={{ mb: .75, overflowWrap: 'anywhere' }}>{c1.fmt ? c1.fmt(r[c1.k], r) : r[c1.k]}</Typography>}
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 1.5, rowGap: .5, mt: c1 ? 0 : .5 }}>
+                {campos.map(c => (
+                  <Box key={c.k} sx={{ minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2 }}>{c.h}</Typography>
+                    <Typography variant="body2" component="div" sx={{ fontWeight: 600, overflowWrap: 'anywhere', minHeight: 20 }}>{c.fmt ? c.fmt(r[c.k], r) : r[c.k]}</Typography>
+                  </Box>))}
+              </Box>
+            </Paper>))}
+          {!filas.length && <Typography color="text.secondary" sx={{ p: 1 }}>{vacio ?? 'Sin datos con estos filtros.'}</Typography>}
+        </Box>
+        {filas.length > tope && (
+          <Button fullWidth variant="outlined" size="small" sx={{ mt: 1 }} onClick={() => setCuantas(n => n + 30)}>
+            {`Ver más (${tope.toLocaleString('es-CO')} de ${filas.length.toLocaleString('es-CO')})`}</Button>)}
+        {filas.length > MAX_FILAS && tope >= MAX_FILAS && <Alert severity="info" sx={{ mt: 1 }}>Se muestran {MAX_FILAS} de {filas.length.toLocaleString('es-CO')} filas. El Excel trae todas.</Alert>}
+      </Box>)
+  }
   return (
     <Paper variant="outlined" sx={{ overflow: 'auto', maxHeight: 520 }}>
       <Table size="small" stickyHeader>
@@ -99,21 +137,21 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
     <Box>
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, mb: 1.5, alignItems: 'center' }}>
         {conPeriodo && <>
-          <TextField size="small" type="month" label="Desde" value={desde} onChange={e => e.target.value && setDesde(e.target.value)} sx={{ width: 160 }} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField size="small" type="month" label="Hasta" value={hasta} onChange={e => e.target.value && setHasta(e.target.value)} sx={{ width: 160 }} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" type="month" label="Desde" value={desde} onChange={e => e.target.value && setDesde(e.target.value)} sx={{ width: { xs: 'calc(50% - 4px)', sm: 160 } }} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" type="month" label="Hasta" value={hasta} onChange={e => e.target.value && setHasta(e.target.value)} sx={{ width: { xs: 'calc(50% - 4px)', sm: 160 } }} slotProps={{ inputLabel: { shrink: true } }} />
         </>}
-        {labs.length > 1 && <Autocomplete multiple size="small" sx={{ minWidth: 240, maxWidth: 420 }} options={labs.map(l => l.codigo)} value={sel} onChange={(_, v) => setSel(v)} limitTags={2}
+        {labs.length > 1 && <Autocomplete multiple size="small" sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 240 }, maxWidth: { sm: 420 } }} options={labs.map(l => l.codigo)} value={sel} onChange={(_, v) => setSel(v)} limitTags={2}
           getOptionLabel={o => { const l = labs.find(x => x.codigo === o); return l?.nombre ? `${o} · ${l.nombre}` : o }} renderInput={p => <TextField {...p} label="Laboratorio" />} />}
-        <TextField size="small" label="Referencia o descripción" value={qTxt} onChange={e => setQTxt(e.target.value)} sx={{ width: 240 }} />
+        <TextField size="small" label="Referencia o descripción" value={qTxt} onChange={e => setQTxt(e.target.value)} sx={{ width: { xs: "100%", sm: 240 } }} autoComplete="off" />
         {tipo === 'ventas' && canal && <Chip label={`Canal: ${canal}`} onDelete={() => setCanal('')} />}
         {tipo === 'inventario' && <FormControlLabel control={<Switch size="small" checked={conStock} onChange={e => setConStock(e.target.checked)} />} label="Solo con existencia" />}
         {tipo === 'consignacion' && <FormControlLabel control={<Switch size="small" checked={soloVentas} onChange={e => setSoloVentas(e.target.checked)} />} label="Solo con ventas" />}
-        <Box sx={{ flex: 1 }} />
-        <Button variant="outlined" size="small" startIcon={bajando ? <CircularProgress size={14} /> : <Download />} onClick={excel} disabled={bajando || !d}>Descargar Excel</Button>
+        <Box sx={{ flex: 1, display: { xs: 'none', sm: 'block' } }} />
+        <Button variant="outlined" size="small" startIcon={bajando ? <CircularProgress size={14} /> : <Download />} onClick={excel} disabled={bajando || !d} sx={{ width: { xs: '100%', sm: 'auto' } }}>Descargar Excel</Button>
       </Stack>
       {err && <Alert severity="error" sx={{ mb: 1 }} onClose={() => setErr('')}>{err}</Alert>}
       {cargando && !d && <CircularProgress size={24} />}
-      {d && <Box sx={{ opacity: cargando ? .55 : 1, display: 'grid', gap: 1.5 }}>
+      {d && <Box sx={{ opacity: cargando ? .55 : 1, display: 'grid', gap: 1.5, gridTemplateColumns: 'minmax(0, 1fr)' }}>
         {tipo === 'ventas' && <>
           <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: 'wrap' }}>
             <Kpi titulo="Ítems con venta" valor={ent(k.items)} />
@@ -121,7 +159,7 @@ export function Reporte({ tipo, empresa, labs, sel, setSel }: { tipo: string; em
             <Kpi titulo="Venta neta" valor={MM(k.venta_neta)} sub={pesos(k.venta_neta)} ayuda="Valor facturado menos descuentos, sin costos ni márgenes" />
             <Kpi titulo="Venta prom. mensual" valor={MM(k.venta_mes)} sub={`${(+k.unidades_mes).toLocaleString('es-CO', { maximumFractionDigits: 0 })} und/mes · ${k.meses} meses`} ayuda="Total del periodo dividido entre los meses del rango (los meses sin venta cuentan como cero; el mes en curso cuenta completo)" />
           </Stack>
-          <Paper variant="outlined" sx={{ p: 1.5 }}>
+          <Paper variant="outlined" sx={{ p: { xs: 1, sm: 1.5 }, minWidth: 0, overflow: 'hidden' }}>
             <Typography sx={{ fontWeight: 700, mb: .5 }}>Venta neta por mes (millones)</Typography>
             <Lineas periodos={d.serie.map((s: any) => s.periodo)} series={[{ nombre: 'Venta neta', color: COLOR.azul, valores: d.serie.map((s: any) => s.venta_neta) }]} fmt={v => MM(v)} fmtEje={v => (v / 1e6).toLocaleString('es-CO', { maximumFractionDigits: 0 })} sinLeyenda />
           </Paper>
