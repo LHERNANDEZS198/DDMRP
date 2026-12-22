@@ -82,6 +82,8 @@ export default function Salud() {
     { field: 'laboratorio', headerName: 'Lab.', width: 90, filter: true },
   ] as ColDef[]).map(c => c.headerTooltip || !TIPS[c.field as string] ? c : { ...c, headerTooltip: TIPS[c.field as string] }), [d?.resumen])
 
+  const invTotal = (d?.resumen ?? []).reduce((a: number, r: any) => a + (r.inv_costo || 0), 0)
+  const nTotal = (d?.resumen ?? []).reduce((a: number, r: any) => a + r.n, 0)
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 1.5, minHeight: 600 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -94,6 +96,15 @@ export default function Salud() {
       <Plegable id="salud" titulo="indicadores y filtros" resumen={<>
         {(d?.resumen ?? []).filter((r: any) => r.n > 0).map((r: any) => <Chip key={r.diag} size="small" label={`${r.etiqueta} ${r.n.toLocaleString()}`} sx={{ bgcolor: r.color, color: '#fff' }} />)}</>}>
       <Box sx={{ display: 'grid', flexShrink: 0, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)', xl: 'repeat(7, 1fr)' }, gap: 1 }}>
+        <Card variant="outlined" sx={{ gridColumn: '1 / -1', borderLeft: '6px solid #455a64' }}>
+          <Box sx={{ p: 1.25, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 3, rowGap: .5 }}>
+            <Box><Typography variant="caption" color="text.secondary">Inventario total (a costo)</Typography>
+              <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2 }}>{M(invTotal)}</Typography></Box>
+            <Box><Typography variant="caption" color="text.secondary">Combinaciones tienda × item</Typography>
+              <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2 }}>{nTotal.toLocaleString()}</Typography></Box>
+            <Typography variant="caption" color="text.secondary">Cada tarjeta muestra su parte del inventario y de las combinaciones (suman 100 %).</Typography>
+          </Box>
+        </Card>
         {(d?.resumen ?? []).map((r: any) => {
           const act = diag.includes(r.diag)
           return (
@@ -102,7 +113,8 @@ export default function Salud() {
                 <CardActionArea sx={{ p: 1.25 }} onClick={() => setDiag(a => act ? a.filter(x => x !== r.diag) : [...a, r.diag])}>
                   <Typography variant="caption" color="text.secondary">{r.etiqueta}</Typography>
                   <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2 }}>{r.n.toLocaleString()}</Typography>
-                  <Typography variant="caption" color="text.secondary">inv. a costo {M(r.inv_costo)}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{nTotal > 0 ? ((r.n / nTotal) * 100).toFixed(1) : '0.0'}% de las combinaciones</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>inv. a costo {M(r.inv_costo)} · <b>{invTotal > 0 ? ((r.inv_costo / invTotal) * 100).toFixed(1) : '0.0'}%</b> del total</Typography>
                 </CardActionArea>
               </Card>
             </Tooltip>)

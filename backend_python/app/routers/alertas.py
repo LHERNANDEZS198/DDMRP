@@ -45,7 +45,8 @@ def resumen(bodegas: str | None = None, labs: str | None = None, q: str | None =
                    COALESCE(sum({FALTAN}) FILTER (WHERE NOT s.condenado), 0)::float8 AS faltan,
                    COALESCE(sum({SOBRAN} * ci.costo) FILTER (WHERE NOT s.condenado), 0)::float8 AS sobran_costo,
                    COALESCE(sum({FALTAN} * ci.costo) FILTER (WHERE NOT s.condenado), 0)::float8 AS faltan_costo,
-                   count(*) FILTER (WHERE NOT s.condenado AND ci.costo IS NULL AND ({SOBRAN} + {FALTAN}) > 0) AS sin_costo
+                   count(*) FILTER (WHERE NOT s.condenado AND ci.costo IS NULL AND ({SOBRAN} + {FALTAN}) > 0) AS sin_costo,
+                   COALESCE(sum(s.inventario * ci.costo), 0)::float8 AS inv_costo     -- inventario de hoy a costo: base de los % del total
             {BASE_C} WHERE {w} GROUP BY 1"""), p).mappings()]
     if len(_CACHE) >= 64:
         _CACHE.pop(next(iter(_CACHE)))

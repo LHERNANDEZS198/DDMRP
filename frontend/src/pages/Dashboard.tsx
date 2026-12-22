@@ -42,7 +42,7 @@ const AYUDA_ZONA: Record<string, string> = {
   VERDE: 'Zona sana: hay inventario suficiente, no se pide.',
   EXCESO: 'Por encima del tope del buffer: hay de más (capital inmovilizado).' }
 
-type ResZona = { zona: string; n: number; sobran_costo: number; faltan_costo: number; sin_costo: number }
+type ResZona = { zona: string; n: number; sobran_costo: number; faltan_costo: number; sin_costo: number; inv_costo?: number }
 type ListaZona = { total: number; filas: any[]; totales?: any }
 const RES0: ResZona[] = []; const LISTA0: ListaZona = { total: 0, filas: [] }
 
@@ -67,6 +67,7 @@ export default function Dashboard() {
   const excel = async () => { setBajando(true); setErrExcel(''); try { await bajar(`/alertas/excel?${qs}${qs ? '&' : ''}zona=${zona}`, `alertas_${zona.toLowerCase()}.xlsx`) } catch (e: any) { setErrExcel(e.message) } finally { setBajando(false) } }
   const pie = useMemo(() => d.totales ? [{ descripcion: `TOTAL · ${d.total.toLocaleString('es-CO')} combinaciones${d.total > d.filas.length ? ' (toda la lista, no solo las filas visibles)' : ''}`, ...d.totales }] : [], [d])
   const total = res.reduce((a, r) => a + r.n, 0) || 1
+  const invTotal = res.reduce((a, r) => a + (r.inv_costo ?? 0), 0)
   const nl = (c: string) => opc.laboratorios.find((l: any) => l.codigo === c)?.nombre
   const nt = (id: string) => opc.tiendas.find((t: any) => t.bodega_id === id)?.nombre
   const valores = opc.criterios.find((p: any) => p.plan_id === plan)?.valores ?? []
@@ -96,12 +97,22 @@ export default function Dashboard() {
         </Typography>
       </Paper>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 2 }}>
+        <Card variant="outlined" sx={{ gridColumn: '1 / -1', borderLeft: '6px solid #455a64' }}>
+          <Box sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 3, rowGap: .5 }}>
+            <Box><Typography variant="caption" color="text.secondary">Inventario total (a costo)</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>{MM(invTotal)}</Typography></Box>
+            <Box><Typography variant="caption" color="text.secondary">Combinaciones tienda × item</Typography>
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>{total.toLocaleString('es-CO')}</Typography></Box>
+            <Typography variant="caption" color="text.secondary">Cada zona muestra qué parte del inventario y de las combinaciones tiene (suman 100 %).</Typography>
+          </Box>
+        </Card>
         {[...res].sort((a, b) => ORDEN.indexOf(a.zona) - ORDEN.indexOf(b.zona)).map(r => (
           <Card key={r.zona} variant="outlined" sx={{ borderLeft: `6px solid ${color[r.zona] ?? '#999'}`, outline: zona === r.zona ? `2px solid ${color[r.zona]}` : 'none', bgcolor: zona === r.zona ? 'action.selected' : undefined }}>
             <CardActionArea sx={{ p: 1.5 }} onClick={() => setZona(r.zona)} title={AYUDA_ZONA[r.zona]}>
               <Typography variant="caption" color="text.secondary">Zona {r.zona.toLowerCase()}</Typography>
               <Typography variant="h5" sx={{ fontWeight: 700 }}>{r.n.toLocaleString()}</Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{((r.n / total) * 100).toFixed(1)}% de las combinaciones</Typography>
+              <Typography variant="caption" sx={{ display: 'block', fontWeight: 600 }} title="Inventario de hoy × costo promedio de las combinaciones de esta zona, y su parte del inventario total.">Inventario {MM(r.inv_costo ?? 0)} · {invTotal > 0 ? (((r.inv_costo ?? 0) / invTotal) * 100).toFixed(1) : '0.0'}% del total</Typography>
               {r.zona === 'EXCESO'
                 ? <Typography variant="body2" sx={{ fontWeight: 600, color: color.EXCESO }} title="Unidades por encima del tope verde ajustado × costo promedio (sin items condenados).">Sobra a costo {MM(r.sobran_costo)}</Typography>
                 : r.zona !== 'VERDE' || r.faltan_costo > 0
