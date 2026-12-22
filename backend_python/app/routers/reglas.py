@@ -97,9 +97,6 @@ REGLAS = [
          ayuda="Si: cada corrida del ETL (y la nocturna) trae las ventas. No: solo con el boton 'Traer ventas por mes' de Maestros.", opciones=SI_NO),
     dict(clave="ventas_todas_tiendas", titulo="Ventas de todas las tiendas de Siesa (no solo las de la Bitácora)",
          ayuda="Sí: se traen las ventas por mes de todas las tiendas del catálogo de Siesa (Maestros > Traer tiendas de Siesa) y suman a la demanda del CEDI y a Necesidades de compra, estén o no en la Bitácora. No: solo las tiendas de la Bitácora. Las tiendas que no están en la Bitácora no tienen buffer ni envíos, solo aportan demanda al CEDI. Tras cambiarla: Traer tiendas, Traer ventas por mes y correr el motor.", opciones=SI_NO),
-    dict(clave="ctb_cuenta_como_venta", titulo="CTB hacia canales virtuales cuentan como venta de la tienda",
-         ayuda="Sí: los CTB (traslados entre bodegas) de una tienda hacia las bodegas del maestro «CTB que cuentan como venta» (p.ej. SVS01, SVW01, SVM01, SVD01) se suman como venta de la tienda de origen en la demanda del modelo (ADU, buffer, demanda del CEDI), así el modelo le repone lo que salió hacia esos canales; lo que el canal devuelve a la tienda se resta. No toca la venta en pesos, el margen ni la ABC. No: solo cuentan las ventas de siempre. Es de cada empresa. Se leen en «Traer ventas»: después de cambiarla corre «Traer ventas» y el motor. La columna CTB de la Matriz de despacho y de la Auditoría solo aparece con esta regla en Sí.",
-         opciones=[{"valor": 1, "label": "Sí: los CTB cuentan como venta"}, {"valor": 0, "label": "No"}]),
     dict(clave="solo_items_activos", titulo="Solo items ACTIVOS en el modelo",
          ayuda="Si: los items inactivos o bloqueados en Siesa (extension del item, f121_ind_estado) no entran al ETL, al motor, a la matriz de despacho ni a los controles. No: entran todos. Un item REC se trata como su original, aunque el REC este inactivo. Tras cambiarla corre el ETL y el motor.", opciones=SI_NO),
     dict(clave="ocultar_categorias_en_informes", titulo="Informes sin las categorías ocultas (Suministros)",
@@ -181,11 +178,16 @@ def reparto_dias(empresa: str | None = None, user=Depends(usuario_actual)):
     with pg.connect() as c:
         elegidos = [r[0] for r in c.execute(text("SELECT dia FROM ddmrp.reparto_dia WHERE empresa = :e ORDER BY dia"), {"e": e}).all()]
         dias = [{"dia": d, "tiendas": n} for d, n in c.execute(text("SELECT dia, count(*) FROM ddmrp.bodega_dia WHERE empresa = :e GROUP BY dia ORDER BY dia"), {"e": e}).all()]
-    return {"elegidos": elegidos, "dias": dias}
+        por_clase = bool(c.execute(text("SELECT por_clase FROM ddmrp.reparto_modo WHERE empresa = :e"), {"e": e}).scalar())
+        cl_elegidas = [r[0] for r in c.execute(text("SELECT clase FROM ddmrp.reparto_clase WHERE empresa = :e ORDER BY clase"), {"e": e}).all()]
+        clases = [{"clase": k, "tiendas": n} for k, n in c.execute(text("SELECT clase, count(*) FROM ddmrp.v_tienda_clase WHERE empresa = :e AND clase IS NOT NULL GROUP BY clase ORDER BY clase"), {"e": e}).all()]
+    return {"elegidos": elegidos, "dias": dias, "por_clase": por_clase, "clases_elegidas": cl_elegidas, "clases": clases}
 
 
 class Dias(BaseModel):
-    dias: list[int]
+    dias: list[int] | None = None        # None = no tocar los DIAs
+    por_clase: bool | None = None        # True = repartir por clasificacion de tienda (A/B/C) en vez de por DIA
+    clases: list[str] | None = None      # clases elegidas (vacio = todas); None = no tocarlas
     empresa: str | None = None
 
 
@@ -195,17 +197,32 @@ def cambiar_reparto_dias(body: Dias, user=Depends(requiere("editar_reglas"))):
         raise HTTPException(403, "Requiere permiso de edicion sobre todas las bodegas")
     e = _emp(body.empresa, True)
     with pg.begin() as c:
-        ant = [r[0] for r in c.execute(text("SELECT dia FROM ddmrp.reparto_dia WHERE empresa = :e ORDER BY dia"), {"e": e}).all()]
-        existentes = {r[0] for r in c.execute(text("SELECT DISTINCT dia FROM ddmrp.bodega_dia WHERE empresa = :e"), {"e": e}).all()}
-        nuevos = sorted(set(body.dias))
-        if set(nuevos) - existentes:
-            raise HTTPException(400, f"DIA(s) sin tiendas: {sorted(set(nuevos) - existentes)}")
-        c.execute(text("DELETE FROM ddmrp.reparto_dia WHERE empresa = :e"), {"e": e})
-        for d in nuevos:
-            c.execute(text("INSERT INTO ddmrp.reparto_dia (empresa, dia) VALUES (:e, :d)"), {"e": e, "d": d})
-        c.execute(text("INSERT INTO ddmrp.config_audit (tabla, llave, campo, valor_anterior, valor_nuevo, usuario) "
-                       "VALUES ('reglas', :ll, 'valor', :a, :n, :u)"),
-                  {"ll": f"reparto_dias [{e}]", "a": ",".join(map(str, ant)) or "todas", "n": ",".join(map(str, nuevos)) or "todas", "u": user["nombre"]})
+        def audit(llave, a, n):
+            c.execute(text("INSERT INTO ddmrp.config_audit (tabla, llave, campo, valor_anterior, valor_nuevo, usuario) VALUES ('reglas', :ll, 'valor', :a, :n, :u)"),
+                      {"ll": f"{llave} [{e}]", "a": a, "n": n, "u": user["nombre"]})
+        if body.dias is not None:
+            ant = [r[0] for r in c.execute(text("SELECT dia FROM ddmrp.reparto_dia WHERE empresa = :e ORDER BY dia"), {"e": e}).all()]
+            existentes = {r[0] for r in c.execute(text("SELECT DISTINCT dia FROM ddmrp.bodega_dia WHERE empresa = :e"), {"e": e}).all()}
+            nuevos = sorted(set(body.dias))
+            if set(nuevos) - existentes:
+                raise HTTPException(400, f"DIA(s) sin tiendas: {sorted(set(nuevos) - existentes)}")
+            c.execute(text("DELETE FROM ddmrp.reparto_dia WHERE empresa = :e"), {"e": e})
+            for d in nuevos:
+                c.execute(text("INSERT INTO ddmrp.reparto_dia (empresa, dia) VALUES (:e, :d)"), {"e": e, "d": d})
+            audit("reparto_dias", ",".join(map(str, ant)) or "todas", ",".join(map(str, nuevos)) or "todas")
+        if body.por_clase is not None:
+            ant = bool(c.execute(text("SELECT por_clase FROM ddmrp.reparto_modo WHERE empresa = :e"), {"e": e}).scalar())
+            c.execute(text("INSERT INTO ddmrp.reparto_modo (empresa, por_clase) VALUES (:e, :p) ON CONFLICT (empresa) DO UPDATE SET por_clase = EXCLUDED.por_clase"), {"e": e, "p": body.por_clase})
+            audit("reparto_modo", "clasificacion" if ant else "dias", "clasificacion" if body.por_clase else "dias")
+        if body.clases is not None:
+            nuevas = sorted({x.strip().upper() for x in body.clases if x and x.strip()})
+            if set(nuevas) - {"A", "B", "C"}:
+                raise HTTPException(400, f"Clase(s) invalida(s): {sorted(set(nuevas) - {'A', 'B', 'C'})}")
+            ant = [r[0] for r in c.execute(text("SELECT clase FROM ddmrp.reparto_clase WHERE empresa = :e ORDER BY clase"), {"e": e}).all()]
+            c.execute(text("DELETE FROM ddmrp.reparto_clase WHERE empresa = :e"), {"e": e})
+            for k in nuevas:
+                c.execute(text("INSERT INTO ddmrp.reparto_clase (empresa, clase) VALUES (:e, :k)"), {"e": e, "k": k})
+            audit("reparto_clases", ",".join(ant) or "todas", ",".join(nuevas) or "todas")
     return {"ok": True, "aviso": "Se aplica en la proxima corrida del motor (o con 'Recalcular ahora')."}
 
 

@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from ..db import pg
-from .. import reparto, bitacora, ctb
+from .. import reparto, bitacora
 from ..plano_siesa import co_derivado, generar_xlsx, notas_por_defecto
 from ..activos import solo_activos
 from ..rec_despacho import liberar, rec_primero, registrar
@@ -30,7 +30,13 @@ def dias(empresa: str | None = None, user=Depends(requiere("ver_despacho"))):
             por_dia.setdefault(dia, []).append(b)
         todas = [r[0] for r in c.execute(text("SELECT bodega_id FROM ddmrp.abast_bitacora WHERE COALESCE(activa, 1) = 1 AND (CAST(:e AS text) IS NULL OR empresa = :e) ORDER BY bodega_id"), {"e": empresa}).all()]
         emp = {b: e for b, e in c.execute(text("SELECT bodega_id, empresa FROM ddmrp.abast_bitacora WHERE COALESCE(activa, 1) = 1 AND (CAST(:e AS text) IS NULL OR empresa = :e)"), {"e": empresa}).all()}
-    return {"dias": [{"dia": k, "bodegas": v} for k, v in sorted(por_dia.items())], "bodegas": todas, "empresa_de": emp}
+        por_clase: dict[str, list[str]] = {}
+        for k, b in c.execute(text("SELECT clase, bodega_id FROM ddmrp.v_tienda_clase WHERE clase IS NOT NULL AND (CAST(:e AS text) IS NULL OR empresa = :e) ORDER BY clase, bodega_id"), {"e": empresa}).all():
+            if b in emp:
+                por_clase.setdefault(k, []).append(b)
+        modo = reparto.modo_clase(c, empresa)
+    return {"dias": [{"dia": k, "bodegas": v} for k, v in sorted(por_dia.items())], "bodegas": todas, "empresa_de": emp,
+            "clases": [{"clase": k, "bodegas": v} for k, v in sorted(por_clase.items())], "modo_clase": modo}
 
 
 @router.get("/matriz")
@@ -71,13 +77,15 @@ def matriz(empresa: str, bodega_id: str | None = None, bodegas: str | None = Non
     # lo que pide su buffer, sin limite): restarlas dejaba el CEDI en negativo (stock 47, asignado a otros DIAs 137 -> -90) aunque el reparto de la corrida si cuadraba.
     with pg.connect() as c:
         dias = reparto.dias_alcance(c, empresa)
+        clases = reparto.clases_alcance(c, empresa)
         sql_tot = (f"SELECT s.producto_id, SUM(s.cantidad_sugerida)::float8 FROM ddmrp.sugerencias_envio s WHERE s.ejecucion_id = {ULTIMA} AND s.empresa = :emp "
                    f"AND NOT s.condenado AND {SIN_ENVIO} AND {ACTIVO}"
                    + (" AND (s.empresa, s.bodega_id) IN (SELECT empresa, bodega_id FROM ddmrp.bodega_dia WHERE dia = ANY(CAST(:dias AS int[])))" if dias else "")
+                   + (f" AND {reparto.FILTRO_CLASE}" if clases else "")
                    + " GROUP BY s.producto_id")
         c.execute(text("SET LOCAL statement_timeout = 50000"))        # menos que el timeout de nginx (60 s): falla con mensaje en vez de dejar consultas colgadas
         try:
-            tot = dict(c.execute(text(sql_tot), {"emp": empresa, **({"dias": dias} if dias else {})}).all())
+            tot = dict(c.execute(text(sql_tot), {"emp": empresa, **({"dias": dias} if dias else {}), **({"cl": clases} if clases else {})}).all())
             filas = [dict(r) for r in c.execute(text(sql), p).mappings()]
         except DBAPIError as e:
             if "statement timeout" in str(e):
@@ -85,12 +93,6 @@ def matriz(empresa: str, bodega_id: str | None = None, bodegas: str | None = Non
             raise
         for f in filas:
             f["cedi_despues"] = None if f["stock_cedi"] is None else float(f["stock_cedi"]) - tot.get(f["producto_id"], 0.0)
-        if filas:      # CTB que cuentan como venta a esta tienda (solo si la regla esta prendida para la empresa): unidades de los meses que entran al ADU
-            try:
-                k = int(min(max(float(param(c, "meses_adu", empresa, 4)), 1), 12))
-                ctb.anotar(c, filas, ctb.meses_atras(date.today(), k))
-            except DBAPIError:
-                pass       # sin la columna CTB (p.ej. aun no existe la tabla): la matriz sigue igual
         for f in filas:   # lo asignado ya viene repartido por el motor (cantidad_sugerida); necesario = lo que pedia el buffer
             f["cantidad_necesaria"] = float(f["cantidad_necesaria"] if f["cantidad_necesaria"] is not None else f["cantidad_sugerida"])
             f["limitado"] = f["cantidad_sugerida"] + 1e-9 < f["cantidad_necesaria"]
@@ -131,8 +133,9 @@ def cedi(empresa: str | None = None, user=Depends(requiere("ver_despacho"))):
         minimo = float(param(c, "valor_minimo_envio", empresa, 0) or 0)
         con_costos = c.execute(text("SELECT count(*) FROM ddmrp.costo_item")).scalar()
         dias_reparto = reparto.dias_alcance(c, empresa)
+        clases_reparto = reparto.clases_alcance(c, empresa)
         sin_minimo = [r[0] for r in c.execute(text("SELECT bodega_id FROM ddmrp.abast_bitacora WHERE empresa = :e AND COALESCE(sin_minimo, 0) = 1 ORDER BY bodega_id"), {"e": empresa}).all()]
-    return {"minimo_envio": minimo, "sin_minimo": sin_minimo, "con_costos": con_costos, "dias_reparto": dias_reparto, "bodega": settings.siesa_cedi_bodega, "por_empresa": por_empresa, "productos": n, "con_stock": con, "corte": corte, "regla": regla,
+    return {"minimo_envio": minimo, "sin_minimo": sin_minimo, "con_costos": con_costos, "dias_reparto": dias_reparto, "clases_reparto": clases_reparto, "bodega": settings.siesa_cedi_bodega, "por_empresa": por_empresa, "productos": n, "con_stock": con, "corte": corte, "regla": regla,
             "regla_nombre": reparto.REGLAS.get(regla, "?"), "items_con_reserva": res, "limitadas": ult, "activo": regla != 0 and n > 0}
 
 class FilaPedido(BaseModel):

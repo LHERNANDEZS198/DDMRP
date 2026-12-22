@@ -111,8 +111,27 @@ def regla_actual(c, empresa: str | None = None) -> int:
     return int(v) if v is not None else 1
 
 
+def modo_clase(c, empresa: str | None = None) -> bool:
+    """True si el reparto del CEDI de la empresa se hace por clasificacion de tienda (A/B/C) en vez de por DIA."""
+    return bool(c.execute(text("SELECT COALESCE(bool_or(por_clase), false) FROM ddmrp.reparto_modo WHERE (CAST(:e AS text) IS NULL OR empresa = :e)"), {"e": empresa}).scalar())
+
+
+def clases_alcance(c, empresa: str | None = None) -> list[str]:
+    """Clases de tienda (A/B/C) entre las que se reparte el CEDI cuando el modo es por clasificacion. Vacio = todas (o modo por DIA)."""
+    if not modo_clase(c, empresa):
+        return []
+    return [r[0] for r in c.execute(text("SELECT DISTINCT clase FROM ddmrp.reparto_clase WHERE (CAST(:e AS text) IS NULL OR empresa = :e) ORDER BY clase"), {"e": empresa}).all()]
+
+
+# tiendas (de la corrida) cuya clase esta entre las elegidas; sin clases elegidas compiten todas
+FILTRO_CLASE = ("(cardinality(CAST(:cl AS text[])) = 0 OR (s.empresa, s.bodega_id) IN "
+                "(SELECT empresa, bodega_id FROM ddmrp.v_tienda_clase WHERE clase = ANY(CAST(:cl AS text[]))))")
+
+
 def dias_alcance(c, empresa: str | None = None) -> list[int]:
-    """DIAs de abastecimiento entre cuyas tiendas se reparte el CEDI de la empresa. Vacio = todas las tiendas."""
+    """DIAs de abastecimiento entre cuyas tiendas se reparte el CEDI de la empresa. Vacio = todas las tiendas (o el modo es por clasificacion)."""
+    if modo_clase(c, empresa):
+        return []
     return [r[0] for r in c.execute(text("SELECT DISTINCT dia FROM ddmrp.reparto_dia WHERE (CAST(:e AS text) IS NULL OR empresa = :e) ORDER BY dia"), {"e": empresa}).all()]
 
 
@@ -134,6 +153,7 @@ def aplicar_a_ejecucion(c, eid: int) -> dict:
     if regla == 0 or not d["stock"]:
         return {"limitadas": 0, "regla": regla, "aplicado": False}
     dias = dias_alcance(c, emp)
+    clases = clases_alcance(c, emp)
     filas = c.execute(text("SELECT s.empresa, s.producto_id, s.bodega_id, s.cantidad_sugerida::float8, s.unidad_despacho::float8, "
                            "COALESCE(s.pct_buffer::float8, 1e9), COALESCE(s.adu::float8, 0), tc.clase FROM ddmrp.sugerencias_envio s "
                            "LEFT JOIN ddmrp.v_tienda_clase tc ON tc.empresa = s.empresa AND tc.bodega_id = s.bodega_id "
@@ -141,8 +161,9 @@ def aplicar_a_ejecucion(c, eid: int) -> dict:
                            "AND NOT EXISTS (SELECT 1 FROM ddmrp.maestro_item mi JOIN ddmrp.laboratorio_sin_envio ls ON ls.empresa = mi.empresa AND ls.laboratorio = mi.categoria "
                            "                WHERE mi.empresa = s.empresa AND mi.producto_id = s.producto_id) "
                            f"AND {solo_activos('s')} "
-                           "AND (cardinality(CAST(:d AS int[])) = 0 OR (s.empresa, s.bodega_id) IN (SELECT empresa, bodega_id FROM ddmrp.bodega_dia WHERE dia = ANY(CAST(:d AS int[]))))"),
-                     {"e": eid, "d": dias, "em": d["empresas"]}).all()
+                           "AND (cardinality(CAST(:d AS int[])) = 0 OR (s.empresa, s.bodega_id) IN (SELECT empresa, bodega_id FROM ddmrp.bodega_dia WHERE dia = ANY(CAST(:d AS int[])))) "
+                           f"AND {FILTRO_CLASE}"),
+                     {"e": eid, "d": dias, "cl": clases, "em": d["empresas"]}).all()
     por_item: dict = {}
     for emp, prod, bod, q, ud, pct, adu, clase in filas:
         por_item.setdefault((emp, prod), []).append((bod, q, ud, pct, adu, clase))
@@ -166,4 +187,4 @@ def aplicar_a_ejecucion(c, eid: int) -> dict:
         c.execute(text("UPDATE ddmrp.sugerencias_envio s SET cantidad_sugerida = t.q FROM stg_asig t "
                        "WHERE s.ejecucion_id = t.e AND s.empresa = t.em AND s.producto_id = t.p AND s.bodega_id = t.b"))
     return {"limitadas": len(cambios), "items_sin_alcanzar": len({(x[1], x[2]) for x in cambios}), "regla": regla, "aplicado": True,
-            "dias": dias, "tiendas_en_reparto": len({(f[0], f[2]) for f in filas}), "empresas": d["empresas"]}
+            "dias": dias, "clases": clases, "tiendas_en_reparto": len({(f[0], f[2]) for f in filas}), "empresas": d["empresas"]}

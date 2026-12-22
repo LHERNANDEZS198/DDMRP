@@ -50,7 +50,10 @@ SENTENCIAS = [
     # hasta donde se repone por item o por laboratorio (1 TOG aj, 2 TOY aj, 3 TOY aj + mitad de la zona verde); el item gana sobre el laboratorio
     "CREATE TABLE IF NOT EXISTS ddmrp.reposicion_item (producto_id TEXT PRIMARY KEY, regla SMALLINT NOT NULL CHECK (regla IN (1,2,3)))",
     "CREATE TABLE IF NOT EXISTS ddmrp.reposicion_laboratorio (laboratorio TEXT PRIMARY KEY, regla SMALLINT NOT NULL CHECK (regla IN (1,2,3)))",
-    "CREATE TABLE IF NOT EXISTS ddmrp.reparto_dia (dia INT PRIMARY KEY)",   # vacio = el CEDI se reparte entre todas las tiendas
+    "CREATE TABLE IF NOT EXISTS ddmrp.reparto_dia (dia INT PRIMARY KEY)",
+    # reparto del CEDI por CLASIFICACION de tienda (A/B/C) en vez de por DIA: modo por empresa y clases elegidas (vacio = todas)
+    "CREATE TABLE IF NOT EXISTS ddmrp.reparto_modo (empresa TEXT PRIMARY KEY, por_clase BOOLEAN NOT NULL DEFAULT FALSE)",
+    "CREATE TABLE IF NOT EXISTS ddmrp.reparto_clase (empresa TEXT NOT NULL, clase TEXT NOT NULL, PRIMARY KEY (empresa, clase))",   # vacio = el CEDI se reparte entre todas las tiendas
     "INSERT INTO ddmrp.parametro VALUES ('valor_minimo_envio', 350000, 'Valor minimo (a costo promedio) del despacho a una tienda: por debajo no se deja enviar. 0 = sin minimo') ON CONFLICT DO NOTHING",
     "INSERT INTO ddmrp.parametro VALUES ('inv_tiendas_resta_comprometido', 0, 'Inventario de las tiendas: 0 = existencia (como el reporte de Siesa), 1 = existencia menos cantidad comprometida') ON CONFLICT DO NOTHING",
     "INSERT INTO ddmrp.parametro VALUES ('pron_meses_minimos', 3, 'Meses de venta minimos para ajustar el pronostico contra el historial; con menos, se usa el pronostico tal cual (0 = nunca)') ON CONFLICT DO NOTHING",

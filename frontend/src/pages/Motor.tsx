@@ -57,10 +57,14 @@ export default function Motor() {
               <Box key={e} sx={{ mb: 1 }}>
                 {!emp && <Typography variant="caption" sx={{ fontWeight: 700 }}>{NOMBRE_EMPRESA[e] ?? e}</Typography>}
                 <RepartoDias key={e} empresa={e} editar={editar} compacto onCambio={m => { if (m.startsWith('Error')) setMsg(m) }}
-                  onElegidos={x => { if (emp) setAviso(p => p ? { ...p, d: { ...p.d, dias_reparto: x } } : p) }} />
+                  onElegidos={x => { if (emp) setAviso(p => p ? { ...p, d: { ...p.d, dias_reparto: x.por_clase ? [] : x.elegidos, por_clase: x.por_clase, clases_reparto: x.por_clase ? x.clases_elegidas : [] } } : p) }} />
               </Box>))}
             {emp && <Typography variant="body2" sx={{ mt: 1 }}>
-              {aviso?.d.dias_reparto?.length
+              {aviso?.d.por_clase
+                ? (aviso.d.clases_reparto?.length
+                  ? <>Solo compiten por la escasez las tiendas de <b>clase {aviso.d.clases_reparto.join(' + ')}</b>; las demás quedan con lo que pide su buffer.</>
+                  : <>Si el CEDI no alcanza, se reparte entre <b>todas las tiendas</b> (clasificación sin clases elegidas).</>)
+                : aviso?.d.dias_reparto?.length
                 ? <>Solo compiten por la escasez las tiendas de los <b>DIAs {aviso.d.dias_reparto.join(' + ')}</b>; las demás quedan con lo que pide su buffer.</>
                 : <>Si el CEDI no alcanza, se reparte entre <b>todas las tiendas</b>.</>}
               {!editar && ' (No tienes permiso para cambiarlo.)'}

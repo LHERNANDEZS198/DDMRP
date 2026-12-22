@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Tabla from '../Tabla'
 import AvisoInfo from '../AvisoInfo'
 import { ColDef, GridApi, ICellRendererParams } from 'ag-grid-community'
-import { Alert, Autocomplete, Box, Button, Checkbox, Chip, Collapse, FormControlLabel, IconButton, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material'
+import { Alert, Autocomplete, Box, Button, Checkbox, Chip, Collapse, FormControlLabel, IconButton, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material'
 import Insights from '@mui/icons-material/Insights'
 import Check from '@mui/icons-material/Check'
 import Download from '@mui/icons-material/Download'
@@ -43,7 +43,6 @@ const cols: ColDef[] = [
   { field: 'inventario', type: 'numericColumn', width: 130, },
   { field: 'en_transito', headerName: 'Transito', type: 'numericColumn', width: 130 },
   { field: 'adu', headerName: 'ADU', type: 'numericColumn', width: 90, filter: true, headerTooltip: 'Consumo diario promedio (ADU) con que el motor calculó esta fila: promedio de los últimos meses de venta + pronóstico, con su variabilidad (la misma cifra de Control DDMRP)', valueFormatter: p => p.value == null ? '' : Math.round(p.value).toLocaleString() },
-  { field: 'ctb', headerName: 'CTB', type: 'numericColumn', width: 80, headerTooltip: 'CTB que cuentan como venta a esta tienda (unidades de los meses que entran al ADU). Se ve solo si la regla «ctb_cuenta_como_venta» está activa. Ya está sumado en ADU.', valueFormatter: p => p.value == null ? '' : Math.round(p.value).toLocaleString() },
   { field: 'tog_aj', headerName: 'TOG aj.', type: 'numericColumn', width: 130 },
   { field: 'unidad_despacho', headerName: 'Und. desp.', type: 'numericColumn', width: 130 },
   { field: 'vectorizacion', headerName: 'Vectorización', type: 'numericColumn', width: 130 },
@@ -107,10 +106,20 @@ export default function Despacho() {
   const { datos: condD } = useConsulta<any>(['despacho-condenados', empresa, filtrar, tiendas.join(',')],
     empresa ? '/despacho/condenados?empresa=' + empresa + (filtrar ? '&bodegas=' + encodeURIComponent(tiendas.join(',') || '-') : '') : null)
   const [nueva, setNueva] = useState('')
-  const { datos: diasD } = useConsulta<{ dias: { dia: number; bodegas: string[] }[]; bodegas: string[]; empresa_de?: Record<string, string> }>(['despacho-dias', empresa], '/despacho/dias?empresa=' + empresa)
+  const { datos: diasD } = useConsulta<{ dias: { dia: number; bodegas: string[] }[]; bodegas: string[]; empresa_de?: Record<string, string>; clases?: { clase: string; bodegas: string[] }[]; modo_clase?: boolean }>(['despacho-dias', empresa], '/despacho/dias?empresa=' + empresa)
   const dias = diasD?.dias ?? DIAS0; const todasBod = diasD?.bodegas ?? BOD0; const empDe = diasD?.empresa_de ?? EMPDE0
   const diasEmp = useMemo(() => dias.map(d => ({ ...d, bodegas: d.bodegas.filter(b => empDe[b] === empresa) })).filter(d => d.bodegas.length), [dias, empDe, empresa])
   const todas = useMemo(() => todasBod.filter(b => empDe[b] === empresa), [todasBod, empDe, empresa])
+  // Corrida por clasificación de tienda (A/B/C) en vez de por DIA: arranca como esté el motor (Motor → ventana de corrida) y se puede cambiar aquí solo para ver
+  const [porClaseSel, setPorClaseSel] = useState<{ emp: string; v: boolean } | null>(null)
+  const porClase = porClaseSel?.emp === empresa ? porClaseSel.v : !!diasD?.modo_clase
+  const clasesEmp = useMemo(() => (diasD?.clases ?? []).map(k => ({ ...k, bodegas: k.bodegas.filter(b => empDe[b] === empresa) })).filter(k => k.bodegas.length), [diasD, empDe, empresa])
+  const alternarModo = (v: boolean) => { setPorClaseSel({ emp: empresa, v }); setDia(''); setFiltrar(false); setTiendas([]) }
+  const elegirClases = (ks: string[]) => {
+    const orden = ks.slice().sort(); setDia(orden.join(','))
+    if (!orden.length) { setFiltrar(false); setTiendas([]); return }
+    setFiltrar(true); setTiendas([...new Set(clasesEmp.filter(k => orden.includes(k.clase)).flatMap(k => k.bodegas))].sort())
+  }
   const elegirDia = (v: string) => {
     setDia(v)
     if (v === '') { setFiltrar(false); setTiendas([]); return }
@@ -130,7 +139,6 @@ export default function Despacho() {
   useEffect(() => { setRows([]); setCargando(true); cargar() }, [filtrar, tiendas.join(','), ver, empresa, fSin, fCond])
   const { opc: opcFiltros } = useControlFiltros({})
   const nombres = useMemo<Record<string, string>>(() => Object.fromEntries((opcFiltros.tiendas ?? []).map((t: any) => [t.bodega_id, t.nombre ?? ''])), [opcFiltros])   // código de tienda -> nombre (Éxito Envigado…)
-  const hayCtb = useMemo(() => rows.some(r => r.ctb !== undefined), [rows])      // la columna CTB solo aparece si la regla esta activa (el backend manda ctb solo entonces)
   const tiendasEnFilas = useMemo(() => [...new Set(rows.map(r => r.bodega_id).filter(Boolean))].sort() as string[], [rows])
   // si cambió la corrida o la empresa y la tienda elegida ya no está en las filas, se quita el filtro (no mientras recarga: al recargar las filas quedan vacías un momento y se perdía)
   if (!cargando && rows.length && fTienda && !tiendasEnFilas.includes(fTienda)) setFTienda(null)
@@ -282,10 +290,17 @@ export default function Despacho() {
         {hayFiltro && <Chip label="con filtros" size="small" variant="outlined" />}</>}>
       <Paper variant="outlined" sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
         <Typography sx={{ fontWeight: 700 }}>Corrida</Typography>
-        <TextField select size="small" value={dia} onChange={e => elegirDia(e.target.value)} sx={{ minWidth: 220 }} slotProps={{ select: { displayEmpty: true } }}>
-          <MenuItem value="">Todas las tiendas</MenuItem>
-          {diasEmp.map(d => <MenuItem key={d.dia} value={String(d.dia)}>DIA {d.dia} ({d.bodegas.length} tiendas)</MenuItem>)}
-        </TextField>
+        <Tooltip title="Armar la corrida por clasificación de tienda (A, B, C) en vez de por DIA de abastecimiento">
+          <FormControlLabel sx={{ mr: 0 }} control={<Switch size="small" checked={porClase} onChange={e => alternarModo(e.target.checked)} />} label={<Typography variant="body2">Por clasificación</Typography>} /></Tooltip>
+        {porClase
+          ? <TextField select size="small" value={dia ? dia.split(',') : []} onChange={e => elegirClases(typeof e.target.value === 'string' ? e.target.value.split(',').filter(Boolean) : e.target.value as string[])} sx={{ minWidth: 220 }}
+              slotProps={{ select: { multiple: true, displayEmpty: true, renderValue: (v: any) => (v as string[]).length ? 'Clase ' + (v as string[]).join(' + ') : 'Todas las tiendas' } }}>
+              {clasesEmp.map(k => <MenuItem key={k.clase} value={k.clase}><Checkbox size="small" checked={dia.split(',').includes(k.clase)} />Clase {k.clase} ({k.bodegas.length} tiendas)</MenuItem>)}
+            </TextField>
+          : <TextField select size="small" value={dia} onChange={e => elegirDia(e.target.value)} sx={{ minWidth: 220 }} slotProps={{ select: { displayEmpty: true } }}>
+              <MenuItem value="">Todas las tiendas</MenuItem>
+              {diasEmp.map(d => <MenuItem key={d.dia} value={String(d.dia)}>DIA {d.dia} ({d.bodegas.length} tiendas)</MenuItem>)}
+            </TextField>}
         {filtrar && tiendas.map(b => <Chip key={b} label={b} size="small" color="primary" variant="outlined" onDelete={() => quitar(b)} />)}
         <TextField select size="small" value={nueva} onChange={e => poner(e.target.value)} sx={{ minWidth: 170 }} label="+ agregar tienda">
           {todas.filter(b => !tiendas.includes(b)).map(b => <MenuItem key={b} value={b}>{b}</MenuItem>)}
@@ -293,6 +308,7 @@ export default function Despacho() {
         {filtrar && <Button size="small" onClick={() => { setDia(''); setFiltrar(false); setTiendas([]) }}>Ver todas</Button>}
         <Box sx={{ flex: 1 }} />
         {cedi?.activo && <AvisoInfo titulo="Estado del inventario del CEDI y regla de reparto">{textoCedi}</AvisoInfo>}
+        {cedi && cedi.clases_reparto?.length > 0 && <AvisoInfo titulo="Reparto del CEDI por clasificación">El inventario del CEDI se repartió solo entre las tiendas de clase {cedi.clases_reparto.join(' + ')}; las demás tiendas muestran lo que pide su buffer sin limitar.</AvisoInfo>}
         {cedi && cedi.dias_reparto?.length > 0 && <AvisoInfo titulo="Reparto del CEDI por DIAs">El inventario del CEDI se repartió solo entre las tiendas de los DIAs {cedi.dias_reparto.join(' + ')}; las demás tiendas muestran lo que pide su buffer sin limitar.</AvisoInfo>}
       </Paper>
       {cedi && !cedi.activo && (
@@ -378,7 +394,7 @@ export default function Despacho() {
         </Paper>)}
       <Box className="ag-theme-quartz" sx={{ flex: 1, minHeight: 300, display: porTienda ? 'none' : 'block' }}>
         {!empresa && <Alert severity="warning" sx={{ mb: 1 }}>El despacho se trabaja de a una empresa: elige Funat o Stores en la barra de arriba (cada una tiene su CEDI y su plano).</Alert>}
-        <Tabla cargando={cargando} textoCargando="Cargando la matriz…" vacio="No hay filas con este filtro" rowData={vista} columnDefs={ayudar(hayCtb ? cols : cols.filter(c => (c as any).field !== 'ctb'))} tooltipShowDelay={300} rowSelection="multiple" rowBuffer={20}
+        <Tabla cargando={cargando} textoCargando="Cargando la matriz…" vacio="No hay filas con este filtro" rowData={vista} columnDefs={ayudar(cols)} tooltipShowDelay={300} rowSelection="multiple" rowBuffer={20}
           getRowStyle={(p: any): any => p.data?.condenado ? { background: 'rgba(123,31,162,0.16)', color: '#6a1b9a', fontWeight: 600 } : bajoMin.has(p.data?.bodega_id) ? { color: '#9e9e9e', background: 'rgba(158,158,158,0.12)' } : p.data?.rit_dias != null ? { background: 'rgba(239,108,0,0.14)' } : undefined}
           context={{ aprobar: pAprobar }} onCellValueChanged={() => setEdiciones(n => n + 1)} onGridReady={e => setGrid(e.api)} defaultColDef={{ resizable: true, sortable: true }} />
       </Box>

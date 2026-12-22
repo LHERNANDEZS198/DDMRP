@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Box, Button, Card, CardContent, CardHeader, Chip, MenuItem, Stack, Table, TableBody, TableCell, TableRow, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Card, CardContent, CardHeader, Chip, FormControlLabel, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableRow, TextField, Typography } from '@mui/material'
 import { Link as RouterLink } from 'react-router-dom'
 import { api } from '../api'
 import Aviso from '../Aviso'
@@ -18,7 +18,7 @@ const grupos: [string, string[]][] = [
   ['Envío a las tiendas (Matriz de despacho)', ['valor_minimo_envio', 'despacho_rec_primero']],
   ['Envío a Siesa por el BPM (Matriz de despacho)', ['despacho_destino', 'despacho_requiere_aprobacion', 'despacho_archivos']],
   ['Qué items entran al modelo', ['solo_items_activos', 'rec_suma_original']],
-  ['Datos de Siesa', ['etl_traer_ventas', 'ventas_todas_tiendas', 'ctb_cuenta_como_venta', 'inv_tiendas_resta_comprometido', 'inv_tiendas_resta_sin_acumular']],
+  ['Datos de Siesa', ['etl_traer_ventas', 'ventas_todas_tiendas', 'inv_tiendas_resta_comprometido', 'inv_tiendas_resta_sin_acumular']],
   ['Requisiciones RIT (tránsito a tiendas)', ['rit_abiertas_transito', 'rit_incluir_aprobadas', 'rit_dias_historia', 'rit_alerta_dias']],
   ['Parámetros del modelo (hoja Modelo)', ['meses_historia', 'meses_adu', 'pron_calculado', 'pron_divisor', 'pron_meses_minimos', 'mult_cota_max_promo', 'tope_cota_max_promo', 'mult_cota_min_promo', 'adu_bajo_min', 'adu_bajo_max']],
   ['Alinear modelo Manual', ['vectorizacion_piso_pronostico', 'promo_en_pronostico', 'reglas_arranque', 'arranque_laboratorio', 'arranque_unidades', 'arranque_unidades_promo']],
@@ -28,17 +28,19 @@ const grupos: [string, string[]][] = [
 ]
 
 /** A que tiendas se reparte el inventario del CEDI cuando no alcanza: todas, o solo las de los DIAs elegidos. */
-export function RepartoDias({ empresa, editar, onCambio, compacto, onElegidos }: { empresa: string; editar: boolean; onCambio: (m: string) => void; compacto?: boolean; onElegidos?: (e: number[]) => void }) {
-  const [d, setD] = useState<{ elegidos: number[]; dias: { dia: number; tiendas: number }[] } | null>(null)
-  const cargar = () => api('/reglas/reparto-dias?empresa=' + empresa).then(x => { setD(x); onElegidos?.(x.elegidos) }).catch(() => {})
+export function RepartoDias({ empresa, editar, onCambio, compacto, onElegidos }: { empresa: string; editar: boolean; onCambio: (m: string) => void; compacto?: boolean; onElegidos?: (e: { elegidos: number[]; por_clase: boolean; clases_elegidas: string[] }) => void }) {
+  const [d, setD] = useState<{ elegidos: number[]; dias: { dia: number; tiendas: number }[]; por_clase: boolean; clases_elegidas: string[]; clases: { clase: string; tiendas: number }[] } | null>(null)
+  const cargar = () => api('/reglas/reparto-dias?empresa=' + empresa).then(x => { setD(x); onElegidos?.(x) }).catch(() => {})
   useEffect(() => { cargar() }, [empresa])      // quien lo usa le pone key={empresa}: al cambiar de empresa se monta de nuevo y empieza sin datos
-  const guardar = async (dias: number[]) => {
-    try { const x = await api('/reglas/reparto-dias', { method: 'PUT', body: JSON.stringify({ dias, empresa }) }); onCambio(`Reparto del CEDI (${NOMBRE_EMPRESA[empresa] ?? empresa}): guardado. ${x.aviso}`); cargar() }
+  const guardar = async (cambio: { dias?: number[]; por_clase?: boolean; clases?: string[] }) => {
+    try { const x = await api('/reglas/reparto-dias', { method: 'PUT', body: JSON.stringify({ ...cambio, empresa }) }); onCambio(`Reparto del CEDI (${NOMBRE_EMPRESA[empresa] ?? empresa}): guardado. ${x.aviso}`); cargar() }
     catch (e: any) { onCambio('Error: ' + e.message) }
   }
   if (!d) return null
-  const todas = d.elegidos.length === 0
-  const alternar = (dia: number) => guardar(d.elegidos.includes(dia) ? d.elegidos.filter(x => x !== dia) : [...d.elegidos, dia].sort((a, b) => a - b))
+  const porClase = d.por_clase
+  const todas = (porClase ? d.clases_elegidas : d.elegidos).length === 0
+  const alternar = (dia: number) => guardar({ dias: d.elegidos.includes(dia) ? d.elegidos.filter(x => x !== dia) : [...d.elegidos, dia].sort((a, b) => a - b) })
+  const alternarClase = (k: string) => guardar({ clases: d.clases_elegidas.includes(k) ? d.clases_elegidas.filter(x => x !== k) : [...d.clases_elegidas, k].sort() })
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1 }}>
       <Box><Typography sx={{ fontWeight: 600 }}>{compacto ? '¿Entre qué tiendas se reparte el stock del CEDI en esta corrida?' : 'Entre qué tiendas se reparte el inventario del CEDI'}</Typography>
@@ -46,12 +48,18 @@ export function RepartoDias({ empresa, editar, onCambio, compacto, onElegidos }:
           La necesidad de cada referencia se suma entre las tiendas que entran al reparto; si el CEDI no alcanza, se reparte entre ellas con la regla de arriba.
           <b> Todas</b>: compiten las tiendas de todos los DIAs (cada referencia se reparte entre todas, aunque hoy no se despache a algunas).
           <b> DIAs elegidos</b> (p. ej. DIA 1 + DIA 2): solo compiten las tiendas de esos DIAs; las demás quedan con lo que pide su buffer, sin gastar stock del CEDI.
-          Una tienda que esté en varios DIAs entra si alguno de ellos está elegido.</Typography>}</Box>
+          Una tienda que esté en varios DIAs entra si alguno de ellos está elegido.
+          <b> Ordenar por clasificación</b>: en vez de DIAs, compiten solo las tiendas de las clases A, B o C que elijas (la clase de tienda por venta, la de la regla 5).</Typography>}
+        <FormControlLabel sx={{ ml: 0 }} control={<Switch size="small" checked={porClase} disabled={!editar} onChange={e => guardar({ por_clase: e.target.checked })} />}
+          label={<Typography variant="body2" sx={{ fontWeight: 600 }}>Ordenar por clasificación (A, B, C)</Typography>} /></Box>
       <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Chip label="Todas las tiendas" color={todas ? 'primary' : 'default'} variant={todas ? 'filled' : 'outlined'} disabled={!editar} onClick={() => guardar([])} />
-        {d.dias.map(x => <Chip key={x.dia} label={`DIA ${x.dia} (${x.tiendas} tiendas)`} disabled={!editar}
+        <Chip label="Todas las tiendas" color={todas ? 'primary' : 'default'} variant={todas ? 'filled' : 'outlined'} disabled={!editar} onClick={() => guardar(porClase ? { clases: [] } : { dias: [] })} />
+        {porClase && d.clases.map(x => <Chip key={x.clase} label={`Clase ${x.clase} (${x.tiendas} tiendas)`} disabled={!editar}
+          color={d.clases_elegidas.includes(x.clase) ? 'primary' : 'default'} variant={d.clases_elegidas.includes(x.clase) ? 'filled' : 'outlined'} onClick={() => alternarClase(x.clase)} />)}
+        {porClase && !d.clases.length && <Typography variant="caption" color="text.secondary">Aún no hay clase de tienda: se calcula con la primera corrida del motor.</Typography>}
+        {!porClase && d.dias.map(x => <Chip key={x.dia} label={`DIA ${x.dia} (${x.tiendas} tiendas)`} disabled={!editar}
           color={d.elegidos.includes(x.dia) ? 'primary' : 'default'} variant={d.elegidos.includes(x.dia) ? 'filled' : 'outlined'} onClick={() => alternar(x.dia)} />)}
-        {!d.dias.length && <Typography variant="caption" color="text.secondary">Aún no hay DIAs: cárgalos en Maestros → DIA de abastecimiento por tienda.</Typography>}
+        {!porClase && !d.dias.length && <Typography variant="caption" color="text.secondary">Aún no hay DIAs: cárgalos en Maestros → DIA de abastecimiento por tienda.</Typography>}
       </Stack>
     </Box>)
 }
