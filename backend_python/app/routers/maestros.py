@@ -29,7 +29,9 @@ MAESTROS = {
         bodega="bodega_id", producto=None, valida_cedi=True,
         booleanas=("activa", "sin_minimo"),       # 1 / 0 / si / no: 0 = tienda apagada (no entra al motor, ni a la demanda del CEDI, ni se le traen ventas); vacio = activa
         nombre_en_tabla=True,        # el nombre de la tienda vive en la bitacora (fuente de verdad); un archivo con bodega_nombre / tienda / nombre lo guarda aqui
-        conservar=("descripcion", "activa", "sin_minimo")), # una celda de nombre vacia en la carga NO borra el nombre que ya tiene
+        conservar=("descripcion", "activa", "sin_minimo"), # una celda de nombre vacia en la carga NO borra el nombre que ya tiene
+        # plantilla que se descarga: IGUAL para Funat y Stores (mismos nombres y orden). activa / sin_minimo no van en el archivo (se editan en pantalla; si se agregan como columnas la carga las entiende)
+        plantilla=("bodega_id", "bodega_nombre", "empresa", "frecuencia", "leadtime", "cedi", "id_co")),
     "clase-tienda": dict(
         label="Clase de tienda (A/B/C): la calcula el motor por venta; aqui puedes fijarla a mano (A, B o C) y manda sobre la calculada", tabla="ddmrp.tienda_clase",
         llave=["empresa", "bodega_id"], editable={"clase_manual": "txt"}, bodega="bodega_id", producto=None, global_=True, empresa_obligatoria=True),
@@ -961,6 +963,10 @@ def bajar_excel(nombre: str, bodega_id: str | None = None, q: str | None = None,
         cab = [bod] + ([] if d.get("nombre_en_tabla") else ["bodega_nombre"]) + (["empresa"] if con_emp else []) + [c for c in cols_t if c != bod] + list(d["editable"])
     else:
         cab = cols_t + list(d["editable"])
+    if d.get("plantilla"):      # columnas y orden fijos, iguales para todas las empresas (bodega_nombre es la columna descripcion de la tabla)
+        mapa = {"bodega_nombre": "t.descripcion"}
+        sel = ", ".join(f"{mapa.get(c, 't.' + c)} AS {c}" for c in d["plantilla"])
+        cab = list(d["plantilla"])
     if d.get("lectura"):    # items-compras: columnas informativas (la carga las ignora), mismos items que la pantalla
         j, s_, cab_l = _lectura_compras(); join += j; sel += ", mi.descripcion AS descripcion" + s_; cab = cab + cab_l
         wf += " AND EXISTS (SELECT 1 FROM ddmrp.item_empresa ie WHERE ie.empresa = t.empresa AND ie.producto_id = t.producto_id) AND " + solo_activos("t")
@@ -981,7 +987,8 @@ def bajar_excel(nombre: str, bodega_id: str | None = None, q: str | None = None,
     lineas = [d["label"], "", "Fila 1 = encabezados (no los cambies). Desde la fila 2, los datos."]
     if bod:
         lineas += ["Tienda: usa el codigo de Siesa (bodega_id, ej. SV021) o, si prefieres, solo el nombre (bodega_nombre). La empresa se deduce sola.",
-                   ("La columna descripcion es el NOMBRE de la tienda y se guarda en la bitacora (tambien se acepta con el encabezado bodega_nombre, tienda o nombre). Celda vacia = no cambia el nombre."
+                   ("La columna bodega_nombre es el NOMBRE de la tienda y se guarda en la bitacora (tambien se acepta con el encabezado descripcion, tienda o nombre). Celda vacia = no cambia el nombre. "
+                    "activa y sin_minimo (1 / 0) no vienen en la plantilla: se editan en pantalla; si quieres cargarlas, agrega esas columnas al final."
                     if d.get("nombre_en_tabla") else "La columna bodega_nombre es informativa."),
                    "Empresa (05 Funat, 21 Store): si la columna viene llena se usa tal cual; si no, se deduce de la tienda (requiere tener las tiendas cargadas)."]
     elif "empresa" in d["llave"]:
