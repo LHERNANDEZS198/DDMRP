@@ -53,7 +53,14 @@ def _clase_abc(filas: list[dict], clave: str, a: float = 80.0, b: float = 95.0) 
 def vista(desde: str, hasta: str, bodega: str | None = None, empresa: str | None = None, bodegas: str | None = None, labs: str | None = None, comparar: bool = True,
           user=Depends(requiere("ver_control"))):
     """Una tienda (bodega + empresa) o varias: bodegas = lista «empresa:bodega» separada por comas (p. ej. 05:SV021,05:GN413)."""
-    clave = (user["id"], bodega, empresa, bodegas, desde, hasta, labs, comparar)
+    # la huella cambia al traer ventas (venta diaria nueva) o al correr el ETL / el motor: asi no se devuelve una respuesta vieja de antes de la carga
+    try:
+        with pg.connect() as c:
+            huella = tuple(str(x) for x in c.execute(text("SELECT (SELECT count(*) || '/' || COALESCE(max(fecha)::text, '') FROM ddmrp.ventas_dia), "
+                                                        "(SELECT count(*) FILTER (WHERE estado::text = 'ok') || '/' || COALESCE(max(inicio)::text, '') FROM ddmrp.bitacora WHERE tipo::text IN ('ventas', 'etl', 'motor'))")).one())
+    except Exception:
+        huella = ()
+    clave = (user["id"], bodega, empresa, bodegas, desde, hasta, labs, comparar, huella)
     hit = _CACHE.get(clave)
     if hit and time.time() - hit[0] < _CACHE_TTL:
         return hit[1]
