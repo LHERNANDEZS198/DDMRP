@@ -64,6 +64,12 @@ export default function Tienda() {
   // marcas: las dos primeras letras del código (SV, GN…)
   const marcas = useMemo(() => { const m: Record<string, string[]> = {}; tiendas.forEach((t: any) => { (m[String(t.bodega_id).slice(0, 2)] ??= []).push(t.bodega_id) }); return Object.entries(m).sort((a, b) => b[1].length - a[1].length) }, [tiendas])
   const mismas = (a: string[], b: string[]) => a.length === b.length && a.every(x => b.includes(x))
+  const incluye = (a: string[], b: string[]) => b.length > 0 && b.every(x => a.includes(x))       // todas las de b ya están en a
+  // clic = solo esa marca · Ctrl/Cmd + clic = suma la marca a lo elegido (o la quita si ya estaba completa)
+  const clicMarca = (e: React.MouseEvent, bs: string[]) => {
+    if (!(e.ctrlKey || e.metaKey)) { elegir(bs); return }
+    elegir(incluye(sel, bs) ? sel.filter(x => !bs.includes(x)) : [...new Set([...sel, ...bs])])
+  }
   const valido = tiendasSel.length > 0 && !!desde && !!hasta && desde <= hasta
   useEffect(() => {
     if (!valido) { setD(null); return }
@@ -89,8 +95,8 @@ export default function Tienda() {
           renderInput={p => <TextField {...p} label={tiendasSel.length > 1 ? `Tiendas (${tiendasSel.length})` : 'Tienda(s)'} />} />
         <Box sx={{ display: 'flex', gap: .5, alignItems: 'center', flexWrap: 'wrap' }}>
           <Chip size="small" label={`Todas (${tiendas.length})`} color={tiendas.length && mismas(sel, tiendas.map((t: any) => t.bodega_id)) ? 'primary' : 'default'} onClick={() => elegir(tiendas.map((t: any) => t.bodega_id))} />
-          {marcas.map(([m, bs]) => <Chip key={m} size="small" label={`${m} (${bs.length})`} color={mismas(sel, bs) ? 'primary' : 'default'} variant={mismas(sel, bs) ? 'filled' : 'outlined'}
-            onClick={() => elegir(bs)} title={`Todas las tiendas ${m}`} />)}
+          {marcas.map(([m, bs]) => <Chip key={m} size="small" label={`${m} (${bs.length})`} color={incluye(sel, bs) ? 'primary' : 'default'} variant={incluye(sel, bs) ? 'filled' : 'outlined'}
+            onClick={e => clicMarca(e, bs)} title={`Todas las tiendas ${m} · Ctrl + clic para sumar o quitar la marca de lo elegido`} />)}
           {sel.length > 0 && <Button size="small" onClick={() => elegir([])}>Limpiar</Button>}
         </Box>
         <Autocomplete multiple size="small" limitTags={2} sx={{ minWidth: 240, flex: '2 1 240px' }} options={(opc.laboratorios ?? []).map((l: any) => l.codigo)} value={labs} onChange={(_, v) => setLabs(v)}
