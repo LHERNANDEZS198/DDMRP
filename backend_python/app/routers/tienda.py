@@ -1,7 +1,9 @@
 """Vista por tienda: ventas (unidades, pesos, margen), inventario, GMROI y rotacion mes a mes, zonas del buffer por dia, comparativo (mismo periodo del anio anterior y
 promedio de las tiendas de su clase) y pareto de items y laboratorios. Las ventas estan por mes (ventas_mensual); el inventario y las zonas tienen historia diaria."""
 import logging
+import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 import re
 from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +16,8 @@ from .control import FROM as CTRL_FROM, ULTIMA
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/tienda", tags=["tienda"])
 _MES = re.compile(r"^\d{6}$")
+_CACHE: dict = {}          # misma consulta del mismo usuario en pocos minutos: se devuelve lo ya calculado (la vista de todas las tiendas tarda)
+_CACHE_TTL = 300
 
 
 def _meses(desde: str, hasta: str) -> list[str]:
@@ -49,8 +53,16 @@ def _clase_abc(filas: list[dict], clave: str, a: float = 80.0, b: float = 95.0) 
 def vista(desde: str, hasta: str, bodega: str | None = None, empresa: str | None = None, bodegas: str | None = None, labs: str | None = None, comparar: bool = True,
           user=Depends(requiere("ver_control"))):
     """Una tienda (bodega + empresa) o varias: bodegas = lista «empresa:bodega» separada por comas (p. ej. 05:SV021,05:GN413)."""
+    clave = (user["id"], bodega, empresa, bodegas, desde, hasta, labs, comparar)
+    hit = _CACHE.get(clave)
+    if hit and time.time() - hit[0] < _CACHE_TTL:
+        return hit[1]
     try:
-        return _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user)
+        r = _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user)
+        if len(_CACHE) >= 32:
+            _CACHE.pop(next(iter(_CACHE)))
+        _CACHE[clave] = (time.time(), r)
+        return r
     except HTTPException:
         raise
     except Exception as e:      # que la pantalla muestre la causa en vez de un "Internal Server Error" mudo
@@ -94,68 +106,122 @@ def _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user):
         LEFT JOIN ddmrp.costo_item ci ON ci.empresa = a.empresa AND ci.producto_id = a.producto_id"""
     base = f"{sel('a')} AND {wp}{cl}"
     f_ini, f_fin = date(int(desde[:4]), int(desde[4:]), 1), date(int(hasta[:4]) + (int(hasta[4:]) == 12), int(hasta[4:]) % 12 + 1, 1)
-    with pg.connect() as c:
-        info = c.execute(text("SELECT mb.descripcion AS nombre, tc.clase FROM ddmrp.maestro_bodega mb LEFT JOIN ddmrp.v_tienda_clase tc ON tc.empresa = mb.empresa AND tc.bodega_id = mb.bodega_id "
-                              "WHERE mb.empresa = :emp AND mb.bodega_id = :bod LIMIT 1"), {"emp": empresa, "bod": bodega}).mappings().first() if una else None
-        # --- ventas por mes (y las del mismo periodo del anio anterior)
-        vm: dict[str, dict] = {}
-        for mes, cant, val, vcc, cv in c.execute(text(f"""
-            SELECT a.mes, sum(a.cantidad)::float8, sum(a.valor)::float8, sum(a.valor) FILTER (WHERE ci.costo IS NOT NULL)::float8,
-                   sum(a.cantidad * ci.costo)::float8 {ventas_from} WHERE {base} AND a.mes = ANY(:ma) GROUP BY a.mes"""), p):
-            vm[mes] = {"unidades": cant or 0.0, "venta": val or 0.0, "margen": (vcc or 0.0) - (cv or 0.0), "venta_con_costo": vcc or 0.0}
-        # --- promedio de las tiendas de la misma clase (mismos meses y laboratorios)
-        clase_prom: dict[str, dict] = {}
-        if info and info["clase"]:
-            pc = {"emp": empresa, "bod": bodega, "ms": meses, "clase": info["clase"]}
-            clc = " AND COALESCE(mi.categoria, '') = ANY(:labs)" if lista_labs else ""
+    # Cada bloque abre su propia conexion y corre en paralelo (la vista de varias tiendas tardaba ~26 s sumando las consultas una tras otra)
+    tiempos: dict[str, int] = {}
+    # con varias tiendas y mas de 3 meses, las zonas por dia son millones de filas de buffer_historia: se toma una foto por semana (mas los ultimos dias)
+    semanal = (not una) and (f_fin - f_ini).days > 92
+    mues = " AND ((h.fecha - CAST(:fi AS date)) % 7 = 0 OR h.fecha >= CURRENT_DATE - 2)" if semanal else ""
+
+    def _q_info():
+        t0 = time.time()
+        with pg.connect() as c:
+            info = c.execute(text("SELECT mb.descripcion AS nombre, tc.clase FROM ddmrp.maestro_bodega mb LEFT JOIN ddmrp.v_tienda_clase tc ON tc.empresa = mb.empresa AND tc.bodega_id = mb.bodega_id "
+                                  "WHERE mb.empresa = :emp AND mb.bodega_id = :bod LIMIT 1"), {"emp": empresa, "bod": bodega}).mappings().first() if una else None
+        tiempos["info"] = int((time.time() - t0) * 1000)
+        return info
+
+    def _q_vm():
+        t0 = time.time()
+        with pg.connect() as c:
+            # --- ventas por mes (y las del mismo periodo del anio anterior)
+            vm: dict[str, dict] = {}
+            for mes, cant, val, vcc, cv in c.execute(text(f"""
+                SELECT a.mes, sum(a.cantidad)::float8, sum(a.valor)::float8, sum(a.valor) FILTER (WHERE ci.costo IS NOT NULL)::float8,
+                       sum(a.cantidad * ci.costo)::float8 {ventas_from} WHERE {base} AND a.mes = ANY(:ma) GROUP BY a.mes"""), p):
+                vm[mes] = {"unidades": cant or 0.0, "venta": val or 0.0, "margen": (vcc or 0.0) - (cv or 0.0), "venta_con_costo": vcc or 0.0}
+        tiempos["vm"] = int((time.time() - t0) * 1000)
+        return vm
+
+    def _q_clase_prom():
+        t0 = time.time()
+        with pg.connect() as c:
+            # --- promedio de las tiendas de la misma clase (mismos meses y laboratorios)
+            clase_prom: dict[str, dict] = {}
+            if info and info["clase"]:
+                pc = {"emp": empresa, "bod": bodega, "ms": meses, "clase": info["clase"]}
+                clc = " AND COALESCE(mi.categoria, '') = ANY(:labs)" if lista_labs else ""
+                if lista_labs:
+                    pc["labs"] = lista_labs
+                for mes, nt, cant, val in c.execute(text(f"""
+                    SELECT a.mes, count(DISTINCT a.bodega_id), sum(a.cantidad)::float8, sum(a.valor)::float8
+                    FROM ddmrp.ventas_mensual a JOIN ddmrp.v_tienda_clase tc ON tc.empresa = a.empresa AND tc.bodega_id = a.bodega_id AND tc.clase = :clase
+                    LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = a.empresa AND mi.producto_id = a.producto_id
+                    WHERE a.empresa = :emp AND a.bodega_id <> :bod AND a.mes = ANY(:ms){clc} GROUP BY a.mes"""), pc):
+                    if nt:
+                        clase_prom[mes] = {"unidades": (cant or 0.0) / nt, "venta": (val or 0.0) / nt, "tiendas": nt}
+        tiempos["clase_prom"] = int((time.time() - t0) * 1000)
+        return clase_prom
+
+    def _q_inv():
+        t0 = time.time()
+        with pg.connect() as c:
+            # --- inventario promedio del mes (a costo y en unidades) y % de dias sin stock
+            wi = wp.replace("a.bodega_id", "im.bodega_id")
+            inv: dict[str, dict] = {}
+            for mes, iu, ic, dz, dt in c.execute(text(f"""
+                SELECT im.mes, sum(im.inv_suma / NULLIF(im.dias, 0))::float8, sum(im.inv_suma / NULLIF(im.dias, 0) * ci.costo)::float8, sum(im.dias_cero)::float8, sum(im.dias)::float8
+                FROM ddmrp.inventario_mes im LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = im.empresa AND mi.producto_id = im.producto_id
+                LEFT JOIN ddmrp.costo_item ci ON ci.empresa = im.empresa AND ci.producto_id = im.producto_id
+                WHERE {sel('im')} AND im.mes = ANY(:ms) AND {wi}{cl} GROUP BY im.mes"""), p):
+                inv[mes] = {"inv_unidades": iu or 0.0, "inv_costo": ic or 0.0, "pct_sin_stock": 100.0 * (dz or 0.0) / dt if dt else None}
+        tiempos["inv"] = int((time.time() - t0) * 1000)
+        return inv
+
+    def _q_zonas():
+        t0 = time.time()
+        with pg.connect() as c:
+            # --- zonas del buffer por dia
+            wh = wp.replace("a.bodega_id", "h.bodega_id")
+            zonas = [{"fecha": str(f), "roja": r, "amarilla": am, "verde": v, "exceso": e, "no_aplica": n, "agotado": ag, "n": t} for f, r, am, v, e, n, ag, t in c.execute(text(f"""
+                SELECT h.fecha, count(*) FILTER (WHERE h.zona::text = 'ROJA'), count(*) FILTER (WHERE h.zona::text = 'AMARILLA'), count(*) FILTER (WHERE h.zona::text = 'VERDE'),
+                       count(*) FILTER (WHERE h.zona::text = 'EXCESO'), count(*) FILTER (WHERE h.zona::text = 'NO_APLICA'),
+                       count(*) FILTER (WHERE h.zona::text <> 'NO_APLICA' AND COALESCE(h.inventario, 0) <= 0), count(*)
+                FROM ddmrp.buffer_historia h LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = h.empresa AND mi.producto_id = h.producto_id
+                WHERE {sel('h')} AND h.fecha >= :fi AND h.fecha < :ff AND {wh}{cl}{mues} GROUP BY h.fecha ORDER BY h.fecha"""), {**p, "fi": f_ini, "ff": f_fin})]
+        tiempos["zonas"] = int((time.time() - t0) * 1000)
+        return zonas
+
+    def _q_items():
+        t0 = time.time()
+        with pg.connect() as c:
+            # --- pareto de items y de laboratorios en el periodo
+            items = [dict(r) for r in c.execute(text(f"""
+                SELECT a.producto_id, max(mi.descripcion) AS descripcion, max(COALESCE(mi.categoria, '')) AS laboratorio, sum(a.cantidad)::float8 AS unidades, sum(a.valor)::float8 AS venta,
+                       (COALESCE(sum(a.valor) FILTER (WHERE ci.costo IS NOT NULL), 0) - COALESCE(sum(a.cantidad * ci.costo), 0))::float8 AS margen
+                {ventas_from} WHERE {base} AND a.mes = ANY(:ms) GROUP BY a.producto_id HAVING sum(a.valor) <> 0 OR sum(a.cantidad) <> 0"""), p).mappings()]
+            nombres = {k: v for k, v in c.execute(text("SELECT codigo, nombre FROM ddmrp.laboratorio"))}
+        tiempos["items"] = int((time.time() - t0) * 1000)
+        return items, nombres
+
+    def _q_hoy():
+        t0 = time.time()
+        with pg.connect() as c:
+            # --- hoy: inventario a costo y zonas (ultima corrida del motor)
+            pw, pp = filtro_sql_permisos(user, "s.bodega_id", "mi.categoria")
+            pp.update(emp=empresa, bod=bodega, emps=[e for e, _ in pares], bods=[b for _, b in pares])
+            cs = ""
             if lista_labs:
-                pc["labs"] = lista_labs
-            for mes, nt, cant, val in c.execute(text(f"""
-                SELECT a.mes, count(DISTINCT a.bodega_id), sum(a.cantidad)::float8, sum(a.valor)::float8
-                FROM ddmrp.ventas_mensual a JOIN ddmrp.v_tienda_clase tc ON tc.empresa = a.empresa AND tc.bodega_id = a.bodega_id AND tc.clase = :clase
-                LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = a.empresa AND mi.producto_id = a.producto_id
-                WHERE a.empresa = :emp AND a.bodega_id <> :bod AND a.mes = ANY(:ms){clc} GROUP BY a.mes"""), pc):
-                if nt:
-                    clase_prom[mes] = {"unidades": (cant or 0.0) / nt, "venta": (val or 0.0) / nt, "tiendas": nt}
-        # --- inventario promedio del mes (a costo y en unidades) y % de dias sin stock
-        wi = wp.replace("a.bodega_id", "im.bodega_id")
-        inv: dict[str, dict] = {}
-        for mes, iu, ic, dz, dt in c.execute(text(f"""
-            SELECT im.mes, sum(im.inv_suma / NULLIF(im.dias, 0))::float8, sum(im.inv_suma / NULLIF(im.dias, 0) * ci.costo)::float8, sum(im.dias_cero)::float8, sum(im.dias)::float8
-            FROM ddmrp.inventario_mes im LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = im.empresa AND mi.producto_id = im.producto_id
-            LEFT JOIN ddmrp.costo_item ci ON ci.empresa = im.empresa AND ci.producto_id = im.producto_id
-            WHERE {sel('im')} AND im.mes = ANY(:ms) AND {wi}{cl} GROUP BY im.mes"""), p):
-            inv[mes] = {"inv_unidades": iu or 0.0, "inv_costo": ic or 0.0, "pct_sin_stock": 100.0 * (dz or 0.0) / dt if dt else None}
-        # --- zonas del buffer por dia
-        wh = wp.replace("a.bodega_id", "h.bodega_id")
-        zonas = [{"fecha": str(f), "roja": r, "amarilla": am, "verde": v, "exceso": e, "no_aplica": n, "agotado": ag, "n": t} for f, r, am, v, e, n, ag, t in c.execute(text(f"""
-            SELECT h.fecha, count(*) FILTER (WHERE h.zona::text = 'ROJA'), count(*) FILTER (WHERE h.zona::text = 'AMARILLA'), count(*) FILTER (WHERE h.zona::text = 'VERDE'),
-                   count(*) FILTER (WHERE h.zona::text = 'EXCESO'), count(*) FILTER (WHERE h.zona::text = 'NO_APLICA'),
-                   count(*) FILTER (WHERE h.zona::text <> 'NO_APLICA' AND COALESCE(h.inventario, 0) <= 0), count(*)
-            FROM ddmrp.buffer_historia h LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = h.empresa AND mi.producto_id = h.producto_id
-            WHERE {sel('h')} AND h.fecha >= :fi AND h.fecha < :ff AND {wh}{cl} GROUP BY h.fecha ORDER BY h.fecha"""), {**p, "fi": f_ini, "ff": f_fin})]
-        # --- pareto de items y de laboratorios en el periodo
-        items = [dict(r) for r in c.execute(text(f"""
-            SELECT a.producto_id, max(mi.descripcion) AS descripcion, max(COALESCE(mi.categoria, '')) AS laboratorio, sum(a.cantidad)::float8 AS unidades, sum(a.valor)::float8 AS venta,
-                   (COALESCE(sum(a.valor) FILTER (WHERE ci.costo IS NOT NULL), 0) - COALESCE(sum(a.cantidad * ci.costo), 0))::float8 AS margen
-            {ventas_from} WHERE {base} AND a.mes = ANY(:ms) GROUP BY a.producto_id HAVING sum(a.valor) <> 0 OR sum(a.cantidad) <> 0"""), p).mappings()]
-        nombres = {k: v for k, v in c.execute(text("SELECT codigo, nombre FROM ddmrp.laboratorio"))}
-        # --- hoy: inventario a costo y zonas (ultima corrida del motor)
-        pw, pp = filtro_sql_permisos(user, "s.bodega_id", "mi.categoria")
-        pp.update(emp=empresa, bod=bodega, emps=[e for e, _ in pares], bods=[b for _, b in pares])
-        cs = ""
-        if lista_labs:
-            cs = " AND COALESCE(mi.categoria, '') = ANY(:labs)"; pp["labs"] = lista_labs
-        hoy = c.execute(text(f"""
-            SELECT count(*) FILTER (WHERE s.zona::text = 'ROJA'), count(*) FILTER (WHERE s.zona::text = 'AMARILLA'), count(*) FILTER (WHERE s.zona::text = 'VERDE'),
-                   count(*) FILTER (WHERE s.zona::text = 'EXCESO'), count(*) FILTER (WHERE s.zona::text = 'NO_APLICA'),
-                   count(*) FILTER (WHERE s.zona::text <> 'NO_APLICA' AND COALESCE(s.inventario, 0) <= 0), COALESCE(sum(s.inventario), 0)::float8,
-                   COALESCE(sum(s.inventario * cx.costo), 0)::float8, COALESCE(sum(s.cantidad_sugerida), 0)::float8,
-                   COALESCE(sum(s.tor), 0)::float8, COALESCE(sum(s.toy_aj), 0)::float8, COALESCE(sum(s.tog_aj), 0)::float8,
-                   COALESCE(sum(s.tor * cx.costo), 0)::float8, COALESCE(sum(s.toy_aj * cx.costo), 0)::float8, COALESCE(sum(s.tog_aj * cx.costo), 0)::float8,
-                   COALESCE(sum(s.cantidad_sugerida * cx.costo), 0)::float8
-            {CTRL_FROM} LEFT JOIN ddmrp.costo_item cx ON cx.empresa = s.empresa AND cx.producto_id = s.producto_id
-            WHERE s.ejecucion_id = {ULTIMA} AND {sel('s')} AND {pw} AND {solo_activos('s')}{cs}"""), pp).one()
+                cs = " AND COALESCE(mi.categoria, '') = ANY(:labs)"; pp["labs"] = lista_labs
+            hoy = c.execute(text(f"""
+                SELECT count(*) FILTER (WHERE s.zona::text = 'ROJA'), count(*) FILTER (WHERE s.zona::text = 'AMARILLA'), count(*) FILTER (WHERE s.zona::text = 'VERDE'),
+                       count(*) FILTER (WHERE s.zona::text = 'EXCESO'), count(*) FILTER (WHERE s.zona::text = 'NO_APLICA'),
+                       count(*) FILTER (WHERE s.zona::text <> 'NO_APLICA' AND COALESCE(s.inventario, 0) <= 0), COALESCE(sum(s.inventario), 0)::float8,
+                       COALESCE(sum(s.inventario * cx.costo), 0)::float8, COALESCE(sum(s.cantidad_sugerida), 0)::float8,
+                       COALESCE(sum(s.tor), 0)::float8, COALESCE(sum(s.toy_aj), 0)::float8, COALESCE(sum(s.tog_aj), 0)::float8,
+                       COALESCE(sum(s.tor * cx.costo), 0)::float8, COALESCE(sum(s.toy_aj * cx.costo), 0)::float8, COALESCE(sum(s.tog_aj * cx.costo), 0)::float8,
+                       COALESCE(sum(s.cantidad_sugerida * cx.costo), 0)::float8
+                {CTRL_FROM} LEFT JOIN ddmrp.costo_item cx ON cx.empresa = s.empresa AND cx.producto_id = s.producto_id
+                WHERE s.ejecucion_id = {ULTIMA} AND {sel('s')} AND {pw} AND {solo_activos('s')}{cs}"""), pp).one()
+        tiempos["hoy"] = int((time.time() - t0) * 1000)
+        return hoy
+
+    info = _q_info()
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        f_vm = ex.submit(_q_vm); f_cp = ex.submit(_q_clase_prom) if (info and info["clase"]) else None; f_inv = ex.submit(_q_inv)
+        f_zonas = ex.submit(_q_zonas); f_items = ex.submit(_q_items); f_hoy = ex.submit(_q_hoy)
+        vm = f_vm.result(); clase_prom = f_cp.result() if f_cp else {}; inv = f_inv.result(); zonas = f_zonas.result()
+        items, nombres = f_items.result(); hoy = f_hoy.result()
+    log.info("tienda tiempos ms: %s", tiempos)
     # --- armado
     serie = []
     for m in meses:
@@ -196,7 +262,7 @@ def _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user):
                 "dias_inventario": (inv_hoy_u / (tot_u / dias_periodo)) if tot_u > 0 else None, "sugerido_hoy": hoy[8], "sugerido_costo_hoy": hoy[15], "rot_promedio": tot_u / len(meses),
                 "buffer": {"tor": hoy[9], "toy": hoy[10], "tog": hoy[11], "tor_costo": hoy[12], "toy_costo": hoy[13], "tog_costo": hoy[14]},
                 "hoy": {"roja": hoy[0], "amarilla": hoy[1], "verde": hoy[2], "exceso": hoy[3], "no_aplica": hoy[4], "agotado": hoy[5]}},
-        "serie": serie, "zonas": zonas, "top_items": por_margen[:20], "peores_items": [x for x in reversed(por_margen[-10:]) if (x["margen"] or 0.0) <= 0][:10],
+        "serie": serie, "zonas": zonas, "zonas_semanal": semanal, "tiempos_ms": tiempos, "top_items": por_margen[:20], "peores_items": [x for x in reversed(por_margen[-10:]) if (x["margen"] or 0.0) <= 0][:10],
         "labs": sorted(labs_l, key=lambda x: -(x["margen"] or 0.0))[:25],
         "comparativo": {"clase": info["clase"] if info else None, "tiendas_clase": max((v["tiendas"] for v in clase_prom.values()), default=0)},
         "nota": "Margen = venta neta - unidades x costo promedio actual (Siesa). Las ventas son mensuales; inventario y zonas tienen historia diaria.",

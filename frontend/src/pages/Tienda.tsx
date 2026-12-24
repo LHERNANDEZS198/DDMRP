@@ -148,6 +148,7 @@ export default function Tienda() {
               capas={[{ nombre: 'Rojo', color: '#e0584d', valores: d.zonas.map((z: any) => z.roja) }, { nombre: 'Amarillo', color: '#f4d03f', valores: d.zonas.map((z: any) => z.amarilla) },
                 { nombre: 'Verde', color: '#7bbf5a', valores: d.zonas.map((z: any) => z.verde) }, { nombre: 'Exceso', color: '#1565c0', valores: d.zonas.map((z: any) => z.exceso) }]} />
             : <Typography variant="body2" color="text.secondary">Sin historia diaria del buffer en ese periodo para esta tienda.</Typography>}
+            {d.zonas_semanal && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Con varias tiendas y más de 3 meses se muestra una foto por semana (para que cargue rápido).</Typography>}
             {d.zonas.length > 0 && <Typography variant="caption" color="text.secondary">Agotados el último día: {NUM(d.zonas[d.zonas.length - 1].agotado)} de {NUM(d.zonas[d.zonas.length - 1].n - d.zonas[d.zonas.length - 1].no_aplica)} ítems con buffer</Typography>}</Card>
         </Box>
 
