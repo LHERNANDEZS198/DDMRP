@@ -25,6 +25,9 @@ SENTENCIAS = [
     "INSERT INTO ddmrp.parametro VALUES ('cedi_solo_ubicaciones_validas', 1, 'Inventario del CEDI: 1 solo suma las ubicaciones ACTIVAS y COMPROMETIBLES de Siesa (sin averias, devoluciones, novedades...); 0 suma toda la existencia de la bodega') ON CONFLICT DO NOTHING",
     "INSERT INTO ddmrp.parametro VALUES ('cedi_regla_reparto', 1, 'Si el inventario del CEDI no alcanza: 0 no limita, 1 proporcional a la rotacion (ADU), 4 proporcional a la necesidad, 2 parejo, 3 prioridad al mas critico, 5 por clase de tienda: A primero, luego B y C') ON CONFLICT DO NOTHING",
     "INSERT INTO ddmrp.parametro VALUES ('etl_traer_ventas', 0, 'El ETL tambien trae las ventas por mes de Siesa (1 = si, 0 = solo con el boton)') ON CONFLICT DO NOTHING",
+    # venta diaria por BODEGA (sin item: liviana): alimenta las graficas dia por dia del reporte Por tienda
+    "CREATE TABLE IF NOT EXISTS ddmrp.ventas_dia (empresa TEXT NOT NULL, fecha DATE NOT NULL, bodega_id TEXT NOT NULL, cantidad NUMERIC(14,2) NOT NULL DEFAULT 0, valor NUMERIC(18,2) NOT NULL DEFAULT 0, PRIMARY KEY (empresa, fecha, bodega_id))",
+    "INSERT INTO ddmrp.parametro VALUES ('ventas_dia_meses', 4, 'Meses de venta DIARIA por bodega que se traen de Siesa (incluye el mes en curso; 0 = no traer). Alimenta las graficas dia por dia del reporte Por tienda') ON CONFLICT DO NOTHING",
     "INSERT INTO ddmrp.parametro VALUES ('meses_retencion_ventas', 36, 'Meses de ventas por mes que se conservan en la base (los anteriores se borran al traer ventas)') ON CONFLICT DO NOTHING",
     """CREATE TABLE IF NOT EXISTS ddmrp.consulta_log (
          id        BIGSERIAL PRIMARY KEY,

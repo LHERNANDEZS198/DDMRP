@@ -16,7 +16,7 @@ Postgres queda como estaba y el pipeline no corre el motor con datos viejos sin 
 import logging
 import re
 import psycopg
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from sqlalchemy import bindparam, text
 from ..config import settings
@@ -395,6 +395,7 @@ VENTAS_SQL_FILE = Path(__file__).parent / "sql" / "ventas_siesa.sql"
 
 
 VENTAS_CEDI_SQL_FILE = Path(__file__).parent / "sql" / "ventas_cedi_siesa.sql"
+VENTAS_DIA_SQL_FILE = Path(__file__).parent / "sql" / "ventas_dia_siesa.sql"      # venta por dia y bodega (sin item) para el reporte Por tienda
 CTB_SQL_FILE = Path(__file__).parent / "sql" / "ctb_siesa.sql"      # CTB de las tiendas hacia los canales virtuales (cuentan como venta de la tienda de origen)
 
 
@@ -1115,6 +1116,11 @@ def _sincronizar_ventas(solo_emp: str | None = None) -> dict:
                 if not por_empresa:
                     raise RuntimeError("No hay tiendas: carga la Bitacora o usa 'Traer tiendas de Siesa' en Maestros antes de traer las ventas")
                 csql = _ventas_sql(VENTAS_CEDI_SQL_FILE)   # ventas directas del CEDI (PT001); su rotacion tambien cuenta para la necesidad de compra
+                dmeses = _param(cur, "ventas_dia_meses"); dmeses = int(min(max(dmeses if dmeses is not None else 4, 0), 13))
+                desde_dia = _primer_mes(date.today(), dmeses) if dmeses >= 1 else None      # ventana de la venta diaria por bodega
+                dsql = _ventas_sql(VENTAS_DIA_SQL_FILE) if desde_dia else None
+                dia_filas: dict[tuple, list] = {}      # (empresa, fecha, bodega) -> [unidades, valor]
+                dia_leidas: list[tuple] = []            # (empresa, bodega) cuya venta diaria se leyo bien: solo esas se reemplazan
                 cur.execute("CREATE TEMP TABLE stg_vm (empresa text, mes char(6), bodega_id text, producto_id text, cantidad numeric, valor numeric) ON COMMIT DROP")
                 leidas: list[str] = []
                 ctb_filas: dict[tuple, float] = {}     # (empresa, mes, tienda origen, referencia, destino) -> unidades
@@ -1146,6 +1152,21 @@ def _sincronizar_ventas(solo_emp: str | None = None) -> dict:
                         leidas += [(empresa, b) for b in bods]
                         if "cedi" not in clave:
                             tiendas_l += [(empresa, b) for b in bods]
+                    # Venta DIARIA por bodega (sin item). Si falla NO tumba las ventas: queda el aviso en el resumen.
+                    if dsql and bodegas:
+                        try:
+                            progreso.avance(f"Leyendo la venta diaria de {db} desde {desde_dia:%Y-%m-%d}…")
+                            tmp_d: dict[tuple, list] = {}
+                            for dia, bod, cant, val in _stream(eng, _con_estado(dsql, filtrar), {"cia": settings.siesa_cia, "bodegas": bodegas, "desde": desde_dia, "facturas": factura_por_empresa.get(empresa) or ["-"]},
+                                                              expanding=("bodegas", "facturas")):
+                                k = (empresa, datetime.strptime(str(dia), "%Y%m%d").date(), bod)
+                                a_ = tmp_d.setdefault(k, [0.0, 0.0]); a_[0] += float(cant or 0); a_[1] += float(val or 0)
+                            dia_filas.update(tmp_d)
+                            dia_leidas += [(empresa, b) for b in bodegas]
+                            res[f"ventas_dia_{empresa}"] = len(tmp_d)
+                        except Exception as e:       # noqa: BLE001
+                            log.exception("No se pudo leer la venta diaria de %s", empresa)
+                            res[f"aviso_ventas_dia_{empresa}"] = f"{type(e).__name__}: {str(e)[:300]}"
                     # CTB hacia los canales virtuales: cuentan como venta de la tienda de origen (regla ctb_cuenta_como_venta, destinos en el maestro ctb_destino).
                     # Si falla (p.ej. un nombre de columna distinto en Siesa) NO tumba las ventas: queda el aviso en el resumen y se sigue sin CTB.
                     ctb_sql = _ventas_sql(CTB_SQL_FILE)
@@ -1193,11 +1214,18 @@ def _sincronizar_ventas(solo_emp: str | None = None) -> dict:
                     cur.executemany("""INSERT INTO ddmrp.ventas_ctb_mensual (empresa, mes, bodega_id, producto_id, destino, cantidad) VALUES (%s, %s, %s, %s, %s, %s)
                                        ON CONFLICT (empresa, mes, bodega_id, producto_id, destino) DO UPDATE SET cantidad = EXCLUDED.cantidad""",
                                     [(e, m, b, r, d, c) for (e, m, b, r, d), c in ctb_filas.items() if m >= f"{desde:%Y%m}" and c != 0])
+                if dia_leidas:
+                    cur.execute("DELETE FROM ddmrp.ventas_dia WHERE fecha >= %s AND (empresa || '|' || bodega_id) = ANY(%s)", (desde_dia, [f"{e}|{b}" for e, b in dia_leidas]))
+                    cur.executemany("""INSERT INTO ddmrp.ventas_dia (empresa, fecha, bodega_id, cantidad, valor) VALUES (%s, %s, %s, %s, %s)
+                                       ON CONFLICT (empresa, fecha, bodega_id) DO UPDATE SET cantidad = EXCLUDED.cantidad, valor = EXCLUDED.valor""",
+                                    [(e, f, b, round(v[0], 2), round(v[1], 2)) for (e, f, b), v in dia_filas.items() if v[0] != 0 or v[1] != 0])
+                    res["ventas_dia_desde"] = f"{desde_dia:%Y-%m-%d}"
                 res["meses_desde"] = f"{desde:%Y%m}"
                 ret = _param(cur, "meses_retencion_ventas")
                 ret = int(min(max(ret if ret else 36, 13), 120))
                 cur.execute("DELETE FROM ddmrp.ventas_mensual WHERE mes < to_char(current_date - make_interval(months => %s), 'YYYYMM')", (ret,))
                 cur.execute("DELETE FROM ddmrp.ventas_ctb_mensual WHERE mes < to_char(current_date - make_interval(months => %s), 'YYYYMM')", (ret,))
+                cur.execute("DELETE FROM ddmrp.ventas_dia WHERE fecha < current_date - make_interval(months => %s)", (ret,))
                 res["ventas_borradas_por_antiguas"] = cur.rowcount
                 res["fuera_del_maestro"] = _purgar_fuera_del_maestro(cur)
             raw.commit()

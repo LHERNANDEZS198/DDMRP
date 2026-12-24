@@ -48,6 +48,7 @@ REGLAS = [
     dict(clave="cantidad_minima", titulo="Cantidad minima a sugerir", ayuda="Sugeridos menores a este valor se descartan (0 = sin minimo).",
          opciones=None),
     dict(clave="meses_historia", titulo="Meses de historia de ventas", ayuda="Incluye el mes en curso. 2 a 12.", opciones=None, min=2, max=12, entero=True),
+    dict(clave="ventas_dia_meses", titulo="Meses de venta diaria por tienda", ayuda="Venta por dia de cada bodega (sin item, liviana) para las graficas dia por dia del reporte Por tienda. Incluye el mes en curso. 0 = no traerla. Se actualiza al traer las ventas.", opciones=None, min=0, max=13, entero=True),
     dict(clave="meses_retencion_ventas", titulo="Meses de ventas que se conservan", ayuda="Al traer las ventas por mes se borran las de meses anteriores a este tope (el informe usa como maximo 12). 13 a 120.", opciones=None, min=13, max=120, entero=True),
     dict(clave="pron_meses_minimos", titulo="Pronostico directo en casos nuevos (meses de venta minimos)",
          ayuda="Si una tienda o referencia tiene menos meses de venta que este numero y tiene pronostico cargado, el motor usa el pronostico tal cual como venta mensual esperada (junto con los meses que si vendio). Con mas meses, el pronostico se ajusta contra el historial (queda entre 1 y 2 veces el ADU de referencia). 0 = nunca: sin historial el pronostico se ignora.",

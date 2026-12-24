@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from ..activos import solo_activos_informe as solo_activos      # informes: sin las categorias ocultas (Suministros); el abastecimiento usa activos.solo_activos
 from ..db import pg
-from ..security import filtro_sql_permisos, requiere, empresas_permitidas
+from ..security import filtro_sql_permisos, requiere, empresas_permitidas, asignaciones
 from .control import FROM as CTRL_FROM, ULTIMA
 
 log = logging.getLogger(__name__)
@@ -193,6 +193,40 @@ def _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user):
         tiempos["items"] = int((time.time() - t0) * 1000)
         return items, nombres
 
+    # Un solo mes (inicio = fin): graficas dia por dia. Las ventas solo existen por mes; el inventario y el buffer si tienen foto diaria (buffer_historia)
+    diario = desde == hasta
+
+    def _q_dia():
+        t0 = time.time()
+        with pg.connect() as c:
+            wh2 = wp.replace("a.bodega_id", "h.bodega_id")
+            r = [{"fecha": str(f), "inv_unidades": iu, "inv_costo": ic, "agotados": ag, "con_buffer": cb} for f, iu, ic, ag, cb in c.execute(text(f"""
+                SELECT h.fecha, COALESCE(sum(h.inventario), 0)::float8, COALESCE(sum(h.inventario * ci.costo), 0)::float8,
+                       count(*) FILTER (WHERE h.zona::text <> 'NO_APLICA' AND COALESCE(h.inventario, 0) <= 0), count(*) FILTER (WHERE h.zona::text <> 'NO_APLICA')
+                FROM ddmrp.buffer_historia h LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = h.empresa AND mi.producto_id = h.producto_id
+                LEFT JOIN ddmrp.costo_item ci ON ci.empresa = h.empresa AND ci.producto_id = h.producto_id
+                WHERE {sel('h')} AND h.fecha >= :fi AND h.fecha < :ff AND {wh2}{cl} GROUP BY h.fecha ORDER BY h.fecha"""), {**p, "fi": f_ini, "ff": f_fin})]
+        tiempos["dia"] = int((time.time() - t0) * 1000)
+        return r
+
+    # Venta diaria (por bodega, sin item): no se puede partir por laboratorio ni respetar un permiso por laboratorio, asi que en esos casos no se muestra
+    asigs = asignaciones(user["id"])
+    sin_lab_perm = any(a["es_admin"] for a in asigs) or all(a["categoria"] == "*" for a in asigs)
+    nota_vdia = None
+    if diario and lista_labs:
+        nota_vdia = "con filtro de laboratorio no hay venta diaria (se guarda por tienda, sin detalle de ítem)"
+    elif diario and not sin_lab_perm:
+        nota_vdia = "tu usuario está limitado por laboratorio y la venta diaria no se guarda por laboratorio"
+
+    def _q_vdia():
+        t0 = time.time()
+        with pg.connect() as c:
+            r = {str(f): (float(u or 0), float(v or 0)) for f, u, v in c.execute(text(f"""
+                SELECT a.fecha, sum(a.cantidad), sum(a.valor) FROM ddmrp.ventas_dia a
+                WHERE {sel('a')} AND a.fecha >= :fi AND a.fecha < :ff AND {wp} GROUP BY a.fecha"""), {**p, "fi": f_ini, "ff": f_fin})}
+        tiempos["vdia"] = int((time.time() - t0) * 1000)
+        return r
+
     def _q_hoy():
         t0 = time.time()
         with pg.connect() as c:
@@ -218,9 +252,11 @@ def _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user):
     info = _q_info()
     with ThreadPoolExecutor(max_workers=6) as ex:
         f_vm = ex.submit(_q_vm); f_cp = ex.submit(_q_clase_prom) if (info and info["clase"]) else None; f_inv = ex.submit(_q_inv)
-        f_zonas = ex.submit(_q_zonas); f_items = ex.submit(_q_items); f_hoy = ex.submit(_q_hoy)
+        f_zonas = ex.submit(_q_zonas); f_items = ex.submit(_q_items); f_hoy = ex.submit(_q_hoy); f_dia = ex.submit(_q_dia) if diario else None
+        f_vd = ex.submit(_q_vdia) if diario and not nota_vdia else None
         vm = f_vm.result(); clase_prom = f_cp.result() if f_cp else {}; inv = f_inv.result(); zonas = f_zonas.result()
-        items, nombres = f_items.result(); hoy = f_hoy.result()
+        items, nombres = f_items.result(); hoy = f_hoy.result(); dias_inv = f_dia.result() if f_dia else []
+        vdia = f_vd.result() if f_vd else {}
     log.info("tienda tiempos ms: %s", tiempos)
     # --- armado
     serie = []
@@ -252,6 +288,15 @@ def _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user):
     for it in items:
         it["margen_pct"] = 100.0 * (it["margen"] or 0.0) / it["venta"] if it["venta"] else None
         it["rot_promedio"] = (it["unidades"] or 0.0) / len(meses)      # unidades por mes en promedio durante el periodo
+    ventas_dia = []
+    if diario and not nota_vdia:
+        if not vdia:
+            nota_vdia = "aún no hay venta diaria de ese mes: se trae con «Traer ventas» y solo cubre los últimos meses (regla «Meses de venta diaria por tienda»)"
+        else:
+            d_ = f_ini
+            while d_ < f_fin and d_ <= date.today():
+                u_, v_ = vdia.get(str(d_), (0.0, 0.0))
+                ventas_dia.append({"fecha": str(d_), "unidades": u_, "venta": v_}); d_ = date.fromordinal(d_.toordinal() + 1)
     dias_periodo = max(1, (f_fin - f_ini).days)
     inv_hoy_u = hoy[6]
     return {
@@ -262,7 +307,7 @@ def _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user):
                 "dias_inventario": (inv_hoy_u / (tot_u / dias_periodo)) if tot_u > 0 else None, "sugerido_hoy": hoy[8], "sugerido_costo_hoy": hoy[15], "rot_promedio": tot_u / len(meses),
                 "buffer": {"tor": hoy[9], "toy": hoy[10], "tog": hoy[11], "tor_costo": hoy[12], "toy_costo": hoy[13], "tog_costo": hoy[14]},
                 "hoy": {"roja": hoy[0], "amarilla": hoy[1], "verde": hoy[2], "exceso": hoy[3], "no_aplica": hoy[4], "agotado": hoy[5]}},
-        "serie": serie, "zonas": zonas, "zonas_semanal": semanal, "tiempos_ms": tiempos, "top_items": por_margen[:20], "peores_items": [x for x in reversed(por_margen[-10:]) if (x["margen"] or 0.0) <= 0][:10],
+        "serie": serie, "zonas": zonas, "zonas_semanal": semanal, "diario": diario, "dias": dias_inv, "ventas_dia": ventas_dia, "ventas_dia_nota": nota_vdia, "tiempos_ms": tiempos, "top_items": por_margen[:20], "peores_items": [x for x in reversed(por_margen[-10:]) if (x["margen"] or 0.0) <= 0][:10],
         "labs": sorted(labs_l, key=lambda x: -(x["margen"] or 0.0))[:25],
         "comparativo": {"clase": info["clase"] if info else None, "tiendas_clase": max((v["tiendas"] for v in clase_prom.values()), default=0)},
         "nota": "Margen = venta neta - unidades x costo promedio actual (Siesa). Las ventas son mensuales; inventario y zonas tienen historia diaria.",

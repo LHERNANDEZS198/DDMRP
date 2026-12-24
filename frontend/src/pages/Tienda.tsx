@@ -13,6 +13,7 @@ const PCT = (v: number | null | undefined) => v == null ? '–' : v.toLocaleStri
 const mesActual = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 const mesAtras = (n: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 const etq = (m: string) => `${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(m.slice(4)) - 1]} ${m.slice(2, 4)}`
+const etqDia = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}`
 const CLASE_COLOR: Record<string, string> = { A: '#2e7d32', B: '#f9a825', C: '#9e9e9e' }
 
 function Kpi({ titulo, valor, sub, color = '#6e8a37', ayuda }: { titulo: string; valor: string; sub?: string; color?: string; ayuda?: string }) {
@@ -82,7 +83,8 @@ export default function Tienda() {
   const elegir = (bs: string[]) => { setSel(bs); try { localStorage.setItem('tienda_sel', JSON.stringify(bs)) } catch { /* sin almacenamiento */ } }
   const k = d?.kpi, s: any[] = d?.serie ?? [], et = s.map(x => etq(x.mes))
   const hay = (f: string) => s.some(x => x[f] != null)
-  const nM = s.length || 1          // meses del periodo: los promedios mensuales se sacan con este divisor
+  const nM = s.length || 1
+  const diario = !!d?.diario; const dd: any[] = d?.dias ?? []; const vd: any[] = d?.ventas_dia ?? []          // meses del periodo: los promedios mensuales se sacan con este divisor
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pb: 3 }}>
       <Calculando activo={cargando} texto="Armando la vista de la tienda" />
@@ -126,6 +128,7 @@ export default function Tienda() {
         </Card>
 
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' }, gap: 2 }}>
+          {!diario && <>
           <Card variant="outlined" sx={{ p: 1.5 }}><Barras titulo="Ventas en pesos" etiquetas={et} fmt={corto}
             series={[{ nombre: 'Venta', valores: s.map(x => x.venta), color: '#6e8a37', tipo: 'barra' },
               ...(comparar && hay('venta_ant') ? [{ nombre: 'Mismo mes año anterior', valores: s.map(x => x.venta_ant), color: '#9e9e9e', tipo: 'linea' as const, punteada: true }] : []),
@@ -138,11 +141,29 @@ export default function Tienda() {
             series={[{ nombre: 'Margen $', valores: s.map(x => x.margen), color: '#2e7d32', tipo: 'barra' },
               ...(comparar && hay('margen_ant') ? [{ nombre: 'Margen año anterior', valores: s.map(x => x.margen_ant), color: '#9e9e9e', tipo: 'linea' as const, punteada: true }] : [])]} />
             <Typography variant="caption" color="text.secondary">Margen % por mes: {s.map(x => `${etq(x.mes)} ${PCT(x.margen_pct)}`).join(' · ')}</Typography></Card>
+          </>}
+          {diario && vd.length > 0 && <>
+            <Card variant="outlined" sx={{ p: 1.5 }}><Barras titulo="Venta por día ($)" etiquetas={vd.map(x => etqDia(x.fecha))} fmt={corto}
+              series={[{ nombre: 'Venta', valores: vd.map(x => x.venta), color: '#6e8a37', tipo: 'barra' }]} />
+              <Typography variant="caption" color="text.secondary">Venta neta sin IVA de las tiendas elegidas, día por día.</Typography></Card>
+            <Card variant="outlined" sx={{ p: 1.5 }}><Barras titulo="Unidades vendidas por día" etiquetas={vd.map(x => etqDia(x.fecha))} fmt={v => NUM(v)}
+              series={[{ nombre: 'Unidades', valores: vd.map(x => x.unidades), color: '#00838f', tipo: 'barra' }]} /></Card></>}
+          {diario && <Alert severity="info" sx={{ gridColumn: { lg: '1 / -1' } }}>Vista diaria: {vd.length ? 'la venta diaria no trae margen (no hay costo por día); ' : d.ventas_dia_nota ? `no hay venta por día (${d.ventas_dia_nota}); ` : ''}Venta del mes: <b>{COP(k.venta)}</b> · {NUM(k.unidades)} u. · margen {COP(k.margen)} ({PCT(k.margen_pct)}).</Alert>}
+          {diario ? <>
+            <Card variant="outlined" sx={{ p: 1.5 }}><Barras titulo="Inventario por día (a costo)" etiquetas={dd.map(x => etqDia(x.fecha))} fmt={corto}
+              series={[{ nombre: 'Inventario a costo', valores: dd.map(x => x.inv_costo), color: '#1565c0', tipo: 'barra' }]} /></Card>
+            <Card variant="outlined" sx={{ p: 1.5 }}><Barras titulo="Inventario por día (unidades)" etiquetas={dd.map(x => etqDia(x.fecha))} fmt={v => NUM(v)}
+              series={[{ nombre: 'Unidades', valores: dd.map(x => x.inv_unidades), color: '#00838f', tipo: 'barra' }]} /></Card>
+            <Card variant="outlined" sx={{ p: 1.5 }}><Barras titulo="Ítems agotados por día" etiquetas={dd.map(x => etqDia(x.fecha))} fmt={v => NUM(v)}
+              series={[{ nombre: 'Agotados', valores: dd.map(x => x.agotados), color: '#c62828', tipo: 'barra' }]} />
+              <Typography variant="caption" color="text.secondary">Ítems con buffer y sin inventario ese día{dd.length ? ` (de ${NUM(dd[dd.length - 1].con_buffer)} con buffer el último día)` : ''}.</Typography></Card>
+          </> : <>
           <Card variant="outlined" sx={{ p: 1.5 }}><Barras titulo="Inventario promedio del mes (a costo)" etiquetas={et} fmt={corto}
             series={[{ nombre: 'Inventario a costo', valores: s.map(x => x.inv_costo), color: '#1565c0', tipo: 'barra' }]} />
             <Typography variant="caption" color="text.secondary">% de días sin stock por mes: {s.map(x => `${etq(x.mes)} ${PCT(x.pct_sin_stock)}`).join(' · ')}</Typography></Card>
           <Card variant="outlined" sx={{ p: 1.5 }}><Barras titulo="GMROI y rotación del inventario" etiquetas={et} fmt={v => v.toLocaleString('es-CO', { maximumFractionDigits: 2 })}
             series={[{ nombre: 'GMROI (anualizado)', valores: s.map(x => x.gmroi), color: '#6a1b9a', tipo: 'barra' }, { nombre: 'Rotación (veces/mes)', valores: s.map(x => x.rotacion), color: '#ef6c00', tipo: 'linea' }]} /></Card>
+          </>}
           <Card variant="outlined" sx={{ p: 1.5 }}>{d.zonas.length
             ? <Apilado titulo="Zonas del buffer por día (cuántos ítems en cada zona)" fechas={d.zonas.map((z: any) => z.fecha)}
               capas={[{ nombre: 'Rojo', color: '#e0584d', valores: d.zonas.map((z: any) => z.roja) }, { nombre: 'Amarillo', color: '#f4d03f', valores: d.zonas.map((z: any) => z.amarilla) },

@@ -18,7 +18,7 @@ const grupos: [string, string[]][] = [
   ['Envío a las tiendas (Matriz de despacho)', ['valor_minimo_envio', 'despacho_rec_primero']],
   ['Envío a Siesa por el BPM (Matriz de despacho)', ['despacho_destino', 'despacho_requiere_aprobacion', 'despacho_archivos']],
   ['Qué items entran al modelo', ['solo_items_activos', 'rec_suma_original']],
-  ['Datos de Siesa', ['etl_traer_ventas', 'ventas_todas_tiendas', 'inv_tiendas_resta_comprometido', 'inv_tiendas_resta_sin_acumular']],
+  ['Datos de Siesa', ['etl_traer_ventas', 'ventas_dia_meses', 'ventas_todas_tiendas', 'inv_tiendas_resta_comprometido', 'inv_tiendas_resta_sin_acumular']],
   ['Requisiciones RIT (tránsito a tiendas)', ['rit_abiertas_transito', 'rit_incluir_aprobadas', 'rit_dias_historia', 'rit_alerta_dias']],
   ['Parámetros del modelo (hoja Modelo)', ['meses_historia', 'meses_adu', 'pron_calculado', 'pron_divisor', 'pron_meses_minimos', 'mult_cota_max_promo', 'tope_cota_max_promo', 'mult_cota_min_promo', 'adu_bajo_min', 'adu_bajo_max']],
   ['Alinear modelo Manual', ['vectorizacion_piso_pronostico', 'promo_en_pronostico', 'reglas_arranque', 'arranque_laboratorio', 'arranque_unidades', 'arranque_unidades_promo']],
