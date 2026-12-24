@@ -46,9 +46,11 @@ def _clase_abc(filas: list[dict], clave: str, a: float = 80.0, b: float = 95.0) 
 
 
 @router.get("")
-def vista(bodega: str, empresa: str, desde: str, hasta: str, labs: str | None = None, comparar: bool = True, user=Depends(requiere("ver_control"))):
+def vista(desde: str, hasta: str, bodega: str | None = None, empresa: str | None = None, bodegas: str | None = None, labs: str | None = None, comparar: bool = True,
+          user=Depends(requiere("ver_control"))):
+    """Una tienda (bodega + empresa) o varias: bodegas = lista «empresa:bodega» separada por comas (p. ej. 05:SV021,05:GN413)."""
     try:
-        return _vista(bodega, empresa, desde, hasta, labs, comparar, user)
+        return _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user)
     except HTTPException:
         raise
     except Exception as e:      # que la pantalla muestre la causa en vez de un "Internal Server Error" mudo
@@ -57,28 +59,44 @@ def vista(bodega: str, empresa: str, desde: str, hasta: str, labs: str | None = 
         raise HTTPException(500, f"Vista por tienda: {type(e).__name__}: {str(e).strip()[:400]} (tienda.py linea {fr.lineno}: {(fr.line or '').strip()[:200]})")
 
 
-def _vista(bodega, empresa, desde, hasta, labs, comparar, user):
-    if empresa not in ("05", "21"):
-        raise HTTPException(400, "Elige la empresa")
+def _vista(bodega, empresa, bodegas, desde, hasta, labs, comparar, user):
+    pares = []
+    if bodegas:
+        for x in bodegas.split(","):
+            e_, _, b_ = x.strip().partition(":")
+            if e_ and b_ and (e_, b_) not in pares:
+                pares.append((e_, b_))
+    elif bodega and empresa:
+        pares = [(empresa, bodega)]
+    if not pares:
+        raise HTTPException(400, "Elige al menos una tienda")
+    if len(pares) > 400:
+        raise HTTPException(400, "Demasiadas tiendas")
     perm = empresas_permitidas(user["id"])
-    if perm and empresa not in perm:
-        raise HTTPException(403, f"Tu usuario no tiene asignada la empresa {empresa}")
+    for e_ in {e for e, _ in pares}:
+        if e_ not in ("05", "21"):
+            raise HTTPException(400, "Elige la empresa")
+        if perm and e_ not in perm:
+            raise HTTPException(403, f"Tu usuario no tiene asignada la empresa {e_}")
+    una = len(pares) == 1
+    empresa, bodega = pares[0]       # con varias tiendas solo se usan para el comparativo de una sola tienda
+    sel = lambda a: f"({a}.empresa, {a}.bodega_id) IN (SELECT unnest(CAST(:emps AS text[])), unnest(CAST(:bods AS text[])))"     # la(s) tienda(s) elegida(s)
     meses = _meses(desde, hasta)
     ant = [_ant(m) for m in meses]
     lista_labs = [("" if x == "(sin laboratorio)" else x) for x in (labs or "").split(",") if x.strip()]
     wp, p = filtro_sql_permisos(user, "a.bodega_id", "mi.categoria")
-    p.update(emp=empresa, bod=bodega, ms=meses, ma=meses + ant)
+    p.update(emp=empresa, bod=bodega, ms=meses, ma=meses + ant, emps=[e for e, _ in pares], bods=[b for _, b in pares])
     cl = " AND COALESCE(mi.categoria, '') = ANY(:labs)" if lista_labs else ""
     if lista_labs:
         p["labs"] = lista_labs
     ventas_from = """FROM ddmrp.ventas_mensual a
         LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = a.empresa AND mi.producto_id = a.producto_id
         LEFT JOIN ddmrp.costo_item ci ON ci.empresa = a.empresa AND ci.producto_id = a.producto_id"""
-    base = f"a.empresa = :emp AND a.bodega_id = :bod AND {wp}{cl}"
+    base = f"{sel('a')} AND {wp}{cl}"
     f_ini, f_fin = date(int(desde[:4]), int(desde[4:]), 1), date(int(hasta[:4]) + (int(hasta[4:]) == 12), int(hasta[4:]) % 12 + 1, 1)
     with pg.connect() as c:
         info = c.execute(text("SELECT mb.descripcion AS nombre, tc.clase FROM ddmrp.maestro_bodega mb LEFT JOIN ddmrp.v_tienda_clase tc ON tc.empresa = mb.empresa AND tc.bodega_id = mb.bodega_id "
-                              "WHERE mb.empresa = :emp AND mb.bodega_id = :bod LIMIT 1"), {"emp": empresa, "bod": bodega}).mappings().first()
+                              "WHERE mb.empresa = :emp AND mb.bodega_id = :bod LIMIT 1"), {"emp": empresa, "bod": bodega}).mappings().first() if una else None
         # --- ventas por mes (y las del mismo periodo del anio anterior)
         vm: dict[str, dict] = {}
         for mes, cant, val, vcc, cv in c.execute(text(f"""
@@ -106,7 +124,7 @@ def _vista(bodega, empresa, desde, hasta, labs, comparar, user):
             SELECT im.mes, sum(im.inv_suma / NULLIF(im.dias, 0))::float8, sum(im.inv_suma / NULLIF(im.dias, 0) * ci.costo)::float8, sum(im.dias_cero)::float8, sum(im.dias)::float8
             FROM ddmrp.inventario_mes im LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = im.empresa AND mi.producto_id = im.producto_id
             LEFT JOIN ddmrp.costo_item ci ON ci.empresa = im.empresa AND ci.producto_id = im.producto_id
-            WHERE im.empresa = :emp AND im.bodega_id = :bod AND im.mes = ANY(:ms) AND {wi}{cl} GROUP BY im.mes"""), p):
+            WHERE {sel('im')} AND im.mes = ANY(:ms) AND {wi}{cl} GROUP BY im.mes"""), p):
             inv[mes] = {"inv_unidades": iu or 0.0, "inv_costo": ic or 0.0, "pct_sin_stock": 100.0 * (dz or 0.0) / dt if dt else None}
         # --- zonas del buffer por dia
         wh = wp.replace("a.bodega_id", "h.bodega_id")
@@ -115,7 +133,7 @@ def _vista(bodega, empresa, desde, hasta, labs, comparar, user):
                    count(*) FILTER (WHERE h.zona::text = 'EXCESO'), count(*) FILTER (WHERE h.zona::text = 'NO_APLICA'),
                    count(*) FILTER (WHERE h.zona::text <> 'NO_APLICA' AND COALESCE(h.inventario, 0) <= 0), count(*)
             FROM ddmrp.buffer_historia h LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = h.empresa AND mi.producto_id = h.producto_id
-            WHERE h.empresa = :emp AND h.bodega_id = :bod AND h.fecha >= :fi AND h.fecha < :ff AND {wh}{cl} GROUP BY h.fecha ORDER BY h.fecha"""), {**p, "fi": f_ini, "ff": f_fin})]
+            WHERE {sel('h')} AND h.fecha >= :fi AND h.fecha < :ff AND {wh}{cl} GROUP BY h.fecha ORDER BY h.fecha"""), {**p, "fi": f_ini, "ff": f_fin})]
         # --- pareto de items y de laboratorios en el periodo
         items = [dict(r) for r in c.execute(text(f"""
             SELECT a.producto_id, max(mi.descripcion) AS descripcion, max(COALESCE(mi.categoria, '')) AS laboratorio, sum(a.cantidad)::float8 AS unidades, sum(a.valor)::float8 AS venta,
@@ -124,7 +142,7 @@ def _vista(bodega, empresa, desde, hasta, labs, comparar, user):
         nombres = {k: v for k, v in c.execute(text("SELECT codigo, nombre FROM ddmrp.laboratorio"))}
         # --- hoy: inventario a costo y zonas (ultima corrida del motor)
         pw, pp = filtro_sql_permisos(user, "s.bodega_id", "mi.categoria")
-        pp.update(emp=empresa, bod=bodega)
+        pp.update(emp=empresa, bod=bodega, emps=[e for e, _ in pares], bods=[b for _, b in pares])
         cs = ""
         if lista_labs:
             cs = " AND COALESCE(mi.categoria, '') = ANY(:labs)"; pp["labs"] = lista_labs
@@ -137,7 +155,7 @@ def _vista(bodega, empresa, desde, hasta, labs, comparar, user):
                    COALESCE(sum(s.tor * cx.costo), 0)::float8, COALESCE(sum(s.toy_aj * cx.costo), 0)::float8, COALESCE(sum(s.tog_aj * cx.costo), 0)::float8,
                    COALESCE(sum(s.cantidad_sugerida * cx.costo), 0)::float8
             {CTRL_FROM} LEFT JOIN ddmrp.costo_item cx ON cx.empresa = s.empresa AND cx.producto_id = s.producto_id
-            WHERE s.ejecucion_id = {ULTIMA} AND s.empresa = :emp AND s.bodega_id = :bod AND {pw} AND {solo_activos('s')}{cs}"""), pp).one()
+            WHERE s.ejecucion_id = {ULTIMA} AND {sel('s')} AND {pw} AND {solo_activos('s')}{cs}"""), pp).one()
     # --- armado
     serie = []
     for m in meses:
@@ -171,7 +189,7 @@ def _vista(bodega, empresa, desde, hasta, labs, comparar, user):
     dias_periodo = max(1, (f_fin - f_ini).days)
     inv_hoy_u = hoy[6]
     return {
-        "tienda": {"bodega_id": bodega, "nombre": info["nombre"] if info else bodega, "clase": info["clase"] if info else None, "empresa": empresa},
+        "tienda": {"bodega_id": bodega if una else None, "nombre": (info["nombre"] if info else bodega) if una else f"{len(pares)} tiendas", "clase": info["clase"] if info else None, "empresa": empresa, "n": len(pares)},
         "kpi": {"venta": tot_v, "unidades": tot_u, "margen": tot_m, "margen_pct": 100.0 * tot_m / tot_vcc if tot_vcc else None, "venta_ant": ant_v,
                 "var_venta_pct": 100.0 * (tot_v - ant_v) / ant_v if ant_v else None, "inv_costo_hoy": hoy[7], "inv_unidades_hoy": inv_hoy_u, "inv_costo_prom": inv_prom,
                 "gmroi": (tot_m * 365.0 / dias_periodo / inv_prom) if inv_prom else None, "rotacion_mes": (tot_u / (dias_periodo / 30.4375) / (sum(s["inv_unidades"] or 0.0 for s in serie) / max(1, len([s for s in serie if s["inv_unidades"]])))) if any(s["inv_unidades"] for s in serie) else None,
