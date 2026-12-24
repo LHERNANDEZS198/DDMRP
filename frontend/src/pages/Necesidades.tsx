@@ -204,11 +204,18 @@ function NecesidadesPantalla() {
     if (verTodos) p.set('todos', '1')
     return p.toString()
   }, [empresa, provs, cats, zonas, labs, q, verTodos])
+  const recargaVista = useRef(recarga)
   useEffect(() => {
     let vivo = true
-    if (!silenciosa.current) setCargando(true)      // tras editar una cantidad se recarga sin tapar la tabla con el aviso de carga
+    // Lo ya visto se muestra al instante (misma lista, mismo usuario, menos de 2 min) y se refresca por detrás; tras una edición o recarga manual no se usa la copia.
+    const forzada = recargaVista.current !== recarga; recargaVista.current = recarga
+    if (forzada) CACHE_NEC.clear()
+    const hit = CACHE_NEC.get(qs)
+    const fresco = !!hit && Date.now() - hit.t < 120_000
+    if (fresco) { setD(hit!.r); setCargando(false) }
+    else if (!silenciosa.current) setCargando(true)      // tras editar una cantidad se recarga sin tapar la tabla con el aviso de carga
     silenciosa.current = false; setErr('')
-    api('/compras/necesidades?' + qs).then(r => vivo && setD(r)).catch(e => vivo && setErr(e.message)).finally(() => vivo && setCargando(false))
+    api('/compras/necesidades?' + qs).then(r => { CACHE_NEC.set(qs, { t: Date.now(), r }); if (CACHE_NEC.size > 12) CACHE_NEC.delete(CACHE_NEC.keys().next().value as string); if (vivo) setD(r) }).catch(e => vivo && setErr(e.message)).finally(() => vivo && setCargando(false))
     return () => { vivo = false }
   }, [qs, recarga])
   const recargar = () => { silenciosa.current = true; setRecarga(x => x + 1) }
@@ -660,6 +667,8 @@ function NecesidadesPantalla() {
 }
 
 /** Se monta de nuevo cuando cambia la URL (otro enlace del BPM o del tablero): así el estado inicial siempre sale de los parámetros. */
+const CACHE_NEC = new Map<string, { t: number; r: any }>()      // listas de necesidades ya vistas en esta pestaña (volver a «todos» o a un laboratorio ya visto es instantáneo)
+
 export default function Necesidades() {
   const { search } = useLocation()
   return <NecesidadesPantalla key={search} />

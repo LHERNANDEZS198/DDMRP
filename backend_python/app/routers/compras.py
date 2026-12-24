@@ -2,6 +2,8 @@
 SE COMPRAN en esa empresa (maestro «Criterios comprables») y que tienen algo que pedir, les pone proveedor, costo y multiplo de pedido de los maestros de compras
 y los agrupa por proveedor. No crea ni envia nada: es lo que compras valida antes de armar ordenes."""
 import math
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -28,6 +30,8 @@ CONSIG_PLAN, CONSIG_CRIT = "007", "0001"
 CONSIG = f"(EXISTS (SELECT 1 FROM ddmrp.item_criterio cn WHERE cn.empresa = s.empresa AND cn.producto_id = s.producto_id AND cn.plan_id = '{CONSIG_PLAN}' AND cn.criterio_id = '{CONSIG_CRIT}'))"
 COMPRABLE = f"COALESCE((SELECT cc.se_compra FROM ddmrp.categoria_compra cc WHERE cc.empresa = s.empresa AND cc.plan_id = '001' AND cc.criterio_id = {CAT_ID}), 1) <> 0"
 CONFIG_DEFECTO = {"pedido_minimo_bloquea": 0.0, "poca_historia_meses": 3.0, "frecuencia_defecto": 15.0, "compras_sin_movimiento": 0.0}
+_CACHE_NEC: dict = {}      # lo ya calculado de /compras/necesidades: volver a una lista que se acaba de ver no repite el calculo (se invalida solo al editar o al correr el motor)
+_NEC_TTL = 60
 SIN_MOV = "SIN MOV."   # «zona» de las filas que no vienen del buffer: items de compra sin ventas, inventario ni OC (regla compras_sin_movimiento)
 
 
@@ -93,16 +97,22 @@ def _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limite:
         cond.append("s.zona::text = ANY(:f_zona)"); p["f_zona"] = _csv(zonas)
     if q and q.strip():
         cond.append("(s.producto_id ILIKE :f_q OR mi.descripcion ILIKE :f_q)"); p["f_q"] = f"%{q.strip()}%"
+    # el calculo de ventas e inventario de tiendas solo hace falta para los items de compra (y, si se filtro por laboratorio, solo para los de ese laboratorio)
+    x_hist = x_tien = ""
+    if _csv(labs):
+        x_hist = " AND EXISTS (SELECT 1 FROM ddmrp.maestro_item mx WHERE mx.empresa = a.empresa AND mx.producto_id = a.producto_id AND COALESCE(mx.categoria, '') = ANY(:f_lab))"
+        x_tien = " AND EXISTS (SELECT 1 FROM ddmrp.maestro_item mx WHERE mx.empresa = e.empresa AND mx.producto_id = e.producto_id AND COALESCE(mx.categoria, '') = ANY(:f_lab))"
     base = f"""WITH hist AS (
       SELECT empresa, producto_id, count(*) FILTER (WHERE q > 0)::int AS meses,
              sum(q) FILTER (WHERE mes >= :mes4) AS total4, sum(qt) FILTER (WHERE mes >= :mes4) AS tiendas4 FROM (   -- total4/tiendas4: venta de los meses que entran al ADU, partida en tiendas y venta directa del CEDI (su bodega y las que venden por factura: domicilios, web, Melonn…), en el mismo recorrido
         SELECT o.empresa, a.producto_id, a.mes, sum(a.cantidad) AS q, sum(a.cantidad) FILTER (WHERE o.origen <> o.cedi AND bf.bodega_id IS NULL) AS qt
         FROM ddmrp.ventas_mensual a JOIN ddmrp.v_origen_cedi o ON o.empresa = a.empresa AND o.origen = a.bodega_id
         LEFT JOIN ddmrp.bodega_factura bf ON bf.empresa = o.empresa AND bf.bodega_id = o.origen
-        WHERE a.mes >= :mes12 GROUP BY 1, 2, 3) x GROUP BY 1, 2),
+        WHERE a.mes >= :mes12 AND EXISTS (SELECT 1 FROM ddmrp.item_compra icx WHERE icx.empresa = a.empresa AND icx.producto_id = a.producto_id){x_hist} GROUP BY 1, 2, 3) x GROUP BY 1, 2),
     tiendas AS (   -- inventario de todas las tiendas de la empresa (sin el CEDI) en la ultima corrida
       SELECT e.empresa, e.producto_id, sum(e.inventario) AS inv FROM ddmrp.sugerencias_envio e
       WHERE e.ejecucion_id = {ULTIMA} AND NOT EXISTS (SELECT 1 FROM ddmrp.maestro_cedi mc WHERE mc.empresa = e.empresa AND mc.bodega_id = e.bodega_id)
+        AND EXISTS (SELECT 1 FROM ddmrp.item_compra icx WHERE icx.empresa = e.empresa AND icx.producto_id = e.producto_id){x_tien}
       GROUP BY 1, 2)
       SELECT s.empresa, s.bodega_id, s.producto_id, mi.descripcion, COALESCE(mi.categoria, '') AS lab_cod, lb.nombre AS lab_nombre, {CAT_NOM} AS categoria, {CONSIG} AS consignacion,
              ic.proveedor_id, ic.sucursal, pv.nombre AS proveedor_nombre, COALESCE(pv.activo, 1) AS prov_activo, COALESCE(pv.redondeo, 'arriba') AS redondeo,
@@ -140,12 +150,24 @@ def _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limite:
         con_prov = " AND ".join(cond + ["ic.proveedor_id IS NOT NULL"] + (["ic.proveedor_id = ANY(:f_prov)"] if prov_cond else []))
         if prov_cond:
             p["f_prov"] = prov_cond
-        filas = [dict(r) for r in c.execute(text(f"{base} WHERE {con_prov} ORDER BY CASE s.zona::text WHEN 'ROJA' THEN 0 WHEN 'AMARILLA' THEN 1 WHEN 'VERDE' THEN 2 ELSE 3 END, s.pct_buffer NULLS FIRST, s.producto_id LIMIT :lim"), {**p, "lim": limite + 1}).mappings()]
         sin_cond = " AND ".join(cond + ["ic.proveedor_id IS NULL"])
-        sin = [dict(r) for r in c.execute(text(f"{base} WHERE {sin_cond} ORDER BY s.pct_buffer NULLS FIRST, s.producto_id LIMIT 1000"), p).mappings()]
-        n_sin = c.execute(text(f"SELECT count(*) FROM {fuente} s JOIN ddmrp.item_compra ic ON ic.empresa = s.empresa AND ic.producto_id = s.producto_id "
-                               f"LEFT JOIN ddmrp.compras_cantidad cm ON cm.empresa = s.empresa AND cm.producto_id = s.producto_id "
-                               f"LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = s.empresa AND mi.producto_id = s.producto_id WHERE {sin_cond}"), {k: v for k, v in p.items() if k != "mes12"}).scalar()
+
+        def _filas():
+            with pg.connect() as c2:
+                return [dict(r) for r in c2.execute(text(f"{base} WHERE {con_prov} ORDER BY CASE s.zona::text WHEN 'ROJA' THEN 0 WHEN 'AMARILLA' THEN 1 WHEN 'VERDE' THEN 2 ELSE 3 END, s.pct_buffer NULLS FIRST, s.producto_id LIMIT :lim"), {**p, "lim": limite + 1}).mappings()]
+
+        def _sin():
+            with pg.connect() as c2:
+                return [dict(r) for r in c2.execute(text(f"{base} WHERE {sin_cond} ORDER BY s.pct_buffer NULLS FIRST, s.producto_id LIMIT 1000"), p).mappings()]
+
+        def _n_sin():
+            with pg.connect() as c2:
+                return c2.execute(text(f"SELECT count(*) FROM {fuente} s JOIN ddmrp.item_compra ic ON ic.empresa = s.empresa AND ic.producto_id = s.producto_id "
+                                       f"LEFT JOIN ddmrp.compras_cantidad cm ON cm.empresa = s.empresa AND cm.producto_id = s.producto_id "
+                                       f"LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = s.empresa AND mi.producto_id = s.producto_id WHERE {sin_cond}"), {k: v for k, v in p.items() if k != "mes12"}).scalar()
+        with ThreadPoolExecutor(max_workers=3) as ex:      # las tres consultas son independientes: corren a la vez
+            f1, f2, f3 = ex.submit(_filas), ex.submit(_sin), ex.submit(_n_sin)
+            filas, sin, n_sin = f1.result(), f2.result(), f3.result()
     truncado = len(filas) > limite
     filas = filas[:limite]
     poca_de = lambda e: cfgs.get(e, cfg).get("poca_historia_meses", 3.0)
@@ -225,7 +247,21 @@ def necesidades(empresa: str | None = None, proveedores: str | None = None, cate
                 q: str | None = None, todos: bool = False, limit: int = Query(5000, ge=1, le=20000), user=Depends(usuario_actual)):
     """Necesidades de compra del CEDI: items a pedir con proveedor, cantidad (al multiplo de pedido), costo y valor; resumen por proveedor; y los items que se compran
     pero no tienen proveedor. Filtros: empresa, proveedores (NIT), categorias (codigos del plan 001), labs, zonas, texto."""
-    return _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limit, todos=todos)
+    # Cache: la misma consulta del mismo usuario se devuelve de memoria mientras no cambie nada. La "huella" cambia con una corrida nueva del motor y con cualquier edicion
+    # (cantidades, costos) o montaje de OC; los correos de proveedor y los maestros se ven a mas tardar en _NEC_TTL segundos.
+    with pg.connect() as c:
+        huella = tuple(c.execute(text(f"""SELECT (SELECT string_agg(id::text, ',' ORDER BY id) FROM ddmrp.ejecucion_motor WHERE id = {ULTIMA}),
+                      (SELECT count(*)::text || '/' || COALESCE(max(actualizado)::text, '') FROM ddmrp.compras_cantidad),
+                      (SELECT count(*)::text || '/' || COALESCE(max(actualizado)::text, '') FROM ddmrp.compras_costo)""")).one())
+    clave = (user["id"], empresa, proveedores, categorias, labs, zonas, q, limit, todos, huella)
+    hit = _CACHE_NEC.get(clave)
+    if hit and time.time() - hit[0] < _NEC_TTL:
+        return hit[1]
+    r = _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limit, todos=todos)
+    if len(_CACHE_NEC) >= 24:
+        _CACHE_NEC.pop(next(iter(_CACHE_NEC)))
+    _CACHE_NEC[clave] = (time.time(), r)
+    return r
 
 
 class CantidadIn(BaseModel):
@@ -302,6 +338,7 @@ def guardar_correo(b: CorreoIn, user=Depends(requiere("gestionar_compras"))):
     with pg.begin() as c:
         if not c.execute(text(f"UPDATE ddmrp.proveedor SET {', '.join(sets)} WHERE empresa = :e AND proveedor_id = :p AND sucursal = :s RETURNING 1"), p).first():
             raise HTTPException(404, "Ese proveedor no existe en el maestro de proveedores")
+    _CACHE_NEC.clear()
     evento("compras", usuario_de(user), f"Correos del proveedor {b.empresa}/{b.proveedor_id}: " + "; ".join(f"{k}={p[k] or '(vacío)'}" for k in ("email_para", "email_cc") if k in p),
            {"empresa": b.empresa, "proveedor_id": b.proveedor_id})
     return {"ok": True, "email_para": p.get("email_para"), "email_cc": p.get("email_cc")}
@@ -340,6 +377,8 @@ def recalcular(empresa: str | None = None, user=Depends(requiere("gestionar_comp
         return recalcular_compras("manual", usuario_de(user), empresa if empresa in ("05", "21") else None)
     except RuntimeError as e:
         raise HTTPException(400, str(e))
+    finally:
+        _CACHE_NEC.clear()
 
 
 @router.get("/necesidades/excel")
