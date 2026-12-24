@@ -293,6 +293,12 @@ fn num(x: f64) -> f64 {
     if x.is_finite() { x } else { 0.0 }
 }
 
+/// Como `num`, pero acotado al rango de la columna destino (p. ej. NUMERIC(10,4) admite menos de 10^6): un ADU casi 0 vuelve enorme el IV
+/// (desviacion / promedio) y un solo valor fuera de rango tumbaba toda la corrida («numeric field overflow»). Un IV de 999999 ya es «variabilidad altisima».
+fn acotado(x: f64, max: f64) -> f64 {
+    num(x).clamp(-max, max)
+}
+
 fn main() -> Result<()> {
     let url = std::env::var("DATABASE_URL").context("falta DATABASE_URL")?;
     if arg("--modo").as_deref() == Some("siri") {
@@ -371,13 +377,16 @@ fn main() -> Result<()> {
     let mut w = client.copy_in(copia.as_str())?;
     for (i, r) in res.iter().enumerate() {
         let z = &r.zonas;
+        if r.iv.is_finite() && r.iv.abs() >= 1_000_000.0 {
+            eprintln!("aviso: IV fuera de rango ({:.1}) en {} / {} / {}: se guarda 999999 (revisa su ADU, debe ser casi 0)", r.iv, r.empresa, r.bodega_id, r.producto_id);
+        }
         writeln!(
             w,
             "{},{},{},{},{},{:.2},{:.4},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.3},{:.3},{:.3},{:.3},{:.2},{},{:.2},{:.3},{},{}",
             ejecucion_id, fecha, q(&r.empresa), q(&r.bodega_id), q(&r.producto_id),
-            num(r.adu), num(r.iv), num(r.forecast), r.lead_time, r.frecuencia, r.unidad_despacho,
+            num(r.adu), acotado(r.iv, 999_999.0), num(r.forecast), r.lead_time, r.frecuencia, r.unidad_despacho,
             z.zrb, z.zrs, z.za, z.zv, z.tor, z.toy, z.tog, r.toy_aj, r.tog_aj,
-            r.inventario, r.en_transito, r.demanda_calificada, r.flujo_neto, num(r.pct_buffer),
+            r.inventario, r.en_transito, r.demanda_calificada, r.flujo_neto, acotado(r.pct_buffer, 99_999_999.0),
             r.zona.as_db(), r.vectorizacion, r.cantidad_sugerida, condenado[i], items[i].regla_objetivo
         )?;
     }
