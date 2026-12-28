@@ -169,38 +169,50 @@ def sincronizar_despacho(c, empresa: str, eid: int | None = None) -> int:
 
 
 # ---------------------------------------------------------------- clase i-abc de cada item en una tienda (la de Clasificacion, nivel tienda x item)
-_cache_clase: dict = {}
+_cache_clase: dict = {}       # (ultima corrida de cada empresa, empresa, tienda) -> {producto: clase}. Sin vencimiento: la clase solo cambia cuando corre el motor (clave nueva)
+_lock_clase = threading.Lock()
 
 
-def clase_items(empresa: str, bodega_id: str) -> dict[str, str]:
-    """{producto_id: clase} de los items de una tienda (clasificacion ABC tienda x item sobre los ultimos 12 meses, como en Clasificacion). Se recuerda 10 minutos por corrida.
-    Si no se puede calcular devuelve {} (la pantalla muestra «—»)."""
-    try:
-        from .routers import clasificacion as k
-        with pg.connect() as c:
-            ej = c.execute(text("SELECT max(id) FROM ddmrp.ejecucion_motor WHERE estado = 'ok' AND empresa = :e"), {"e": empresa}).scalar()
-        clave = (ej, empresa, bodega_id)
-        hit = _cache_clase.get(clave)
-        if hit and time.time() - hit[0] < 600:
-            return hit[1]
-        mes_desde, _, dias = k._ventana(12)
-        nuevo = k.cl.mes_nuevo(date.today(), 3)
-        with pg.connect() as c:
-            c.execute(text("SET LOCAL statement_timeout = 40000"))
-            cortes = k._cortes_iv(c, empresa)
-            uni = k._universo(c, {"id": "sugerir"}, mes_desde, permiso=("TRUE", {}))
-            filas = k._filtrar(c, uni, empresa, bodega_id, None, None, None)
-        items = k.cl.agregar(filas, "tienda_item")
-        k.cl.calcular(items, dias)
-        criterio = "margen"
-        if items and not any(i["valor"] for i in items):
-            criterio = "costo"
-        k.cl.clasificar(items, criterio, 80, 95, nuevo, cortes, "pareto", 93.0)
-        res = {i["producto_id"]: i["clase"] for i in items if i.get("clase")}
-        if len(_cache_clase) >= 80:
-            _cache_clase.pop(next(iter(_cache_clase)))
-        _cache_clase[clave] = (time.time(), res)
+def _ej(empresa: str):
+    with pg.connect() as c:
+        return c.execute(text("SELECT max(id) FROM ddmrp.ejecucion_motor WHERE estado = 'ok' AND empresa = :e"), {"e": empresa}).scalar()
+
+
+def clase_en_cache(empresa: str, bodega_id: str) -> dict | None:
+    return _cache_clase.get((_ej(empresa), empresa, bodega_id))
+
+
+def clases_de(empresa: str, bodegas: list[str]) -> dict[str, dict[str, str]]:
+    """{tienda: {producto_id: clase}} con la clasificacion ABC tienda x item de los ultimos 12 meses (la de Clasificacion). Las tiendas que no estan en cache se calculan
+    juntas con UNA sola lectura del universo (la parte lenta, varios segundos); las demas salen al instante. Si algo falla devuelve {} para esa tienda (la pantalla muestra «—»)."""
+    ej = _ej(empresa)
+    res = {b: _cache_clase.get((ej, empresa, b)) for b in bodegas}
+    faltan = [b for b, v in res.items() if v is None]
+    if not faltan:
         return res
-    except Exception:       # noqa: BLE001  es un dato de apoyo: sin el, la pantalla sigue funcionando
-        log.exception("No se pudo calcular la clase i-abc de %s/%s", empresa, bodega_id)
-        return {}
+    with _lock_clase:            # dos pantallas pidiendo lo mismo a la vez: la segunda espera y encuentra todo calculado
+        faltan = [b for b in faltan if (ej, empresa, b) not in _cache_clase]
+        if faltan:
+            try:
+                from .routers import clasificacion as k
+                mes_desde, _, dias = k._ventana(12)
+                nuevo = k.cl.mes_nuevo(date.today(), 3)
+                with pg.connect() as c:
+                    c.execute(text("SET LOCAL statement_timeout = 60000"))
+                    cortes = k._cortes_iv(c, empresa)
+                    uni = k._universo(c, {"id": "sugerir"}, mes_desde, permiso=("TRUE", {}))
+                    for b in faltan:
+                        items = k.cl.agregar(k._filtrar(c, uni, empresa, b, None, None, None), "tienda_item")
+                        k.cl.calcular(items, dias)
+                        k.cl.clasificar(items, "costo" if items and not any(i["valor"] for i in items) else "margen", 80, 95, nuevo, cortes, "pareto", 93.0)
+                        if len(_cache_clase) >= 600:
+                            _cache_clase.pop(next(iter(_cache_clase)))
+                        _cache_clase[(ej, empresa, b)] = {i["producto_id"]: i["clase"] for i in items if i.get("clase")}
+            except Exception:       # noqa: BLE001  es un dato de apoyo: sin el, la pantalla sigue funcionando
+                log.exception("No se pudo calcular la clase i-abc de %s/%s", empresa, ",".join(faltan))
+    return {b: _cache_clase.get((ej, empresa, b)) or {} for b in bodegas}
+
+
+def precalentar_clases(empresa: str, bodega_id: str) -> None:
+    """En segundo plano: deja lista la clase de una tienda para cuando quien aprueba abra la pantalla."""
+    threading.Thread(target=lambda: clases_de(empresa, [bodega_id]), daemon=True).start()

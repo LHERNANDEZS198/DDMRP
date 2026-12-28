@@ -15,12 +15,25 @@ export default function AprobarAbastecimiento() {
   useDocumentTitle('Aprobar abastecimiento')
   const { una } = useEmpresa()
   const [estado, setEstado] = useState('pendiente')
-  const [filas, setFilas] = useState<any[]>([]); const [sel, setSel] = useState<any[]>([])
+  const [filas, setFilas] = useState<any[]>([]); const [sel, setSel] = useState<any[]>([]); const [calculandoClase, setCalculandoClase] = useState(false)
   const [nota, setNota] = useState(''); const [cargando, setCargando] = useState(false); const [err, setErr] = useState(''); const [ok, setOk] = useState('')
   const grid = useRef<GridApi | null>(null)
+  // la clase i-abc se pide aparte (la primera vez tras correr el motor tarda unos segundos): la lista sale ya y la columna se llena sola
+  const completarClases = async (faltan: { empresa: string; bodega_id: string }[]) => {
+    if (!faltan.length) return
+    setCalculandoClase(true)
+    try {
+      const porEmp: Record<string, string[]> = {}
+      faltan.forEach(f => { (porEmp[f.empresa] ||= []).push(f.bodega_id) })
+      for (const [emp, bods] of Object.entries(porEmp)) {
+        const r: Record<string, Record<string, string>> = await api(`/sugerir/clases?empresa=${emp}&bodegas=${encodeURIComponent(bods.join(','))}`)
+        setFilas(prev => prev.map(f => f.empresa === emp && f.clase == null ? { ...f, clase: r[f.bodega_id]?.[f.producto_id] ?? null } : f))
+      }
+    } catch { /* la columna queda en «—» */ } finally { setCalculandoClase(false) }
+  }
   const cargar = () => {
     setCargando(true); setErr('')
-    api(`/sugerir/pendientes?estado=${estado}${una ? `&empresa=${una}` : ''}`).then((r: any) => { setFilas(r.filas); setSel([]) }).catch((e: any) => setErr(e.message)).finally(() => setCargando(false))
+    api(`/sugerir/pendientes?estado=${estado}${una ? `&empresa=${una}` : ''}`).then((r: any) => { setFilas(r.filas); setSel([]); completarClases(r.clases_faltan ?? []) }).catch((e: any) => setErr(e.message)).finally(() => setCargando(false))
   }
   useEffect(cargar, [estado, una])  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -50,7 +63,7 @@ export default function AprobarAbastecimiento() {
     { field: 'dias_inventario', headerName: 'Días inv.', width: 90, type: 'rightAligned', valueFormatter: p => p.value == null ? '—' : Number(p.value).toLocaleString('es-CO', { maximumFractionDigits: 1 }) },
     { field: 'venta_mensual', headerName: 'Venta mensual (prom. 3 m)', width: 150, valueFormatter: num, type: 'rightAligned' },
     { field: 'zona', headerName: 'Zona buffer', width: 110, filter: true, cellRenderer: (p: any) => p.value ? <span style={{ color: COLOR_ZONA[p.value] ?? '#555', fontWeight: 700 }}>{p.value}</span> : '—' },
-    { field: 'clase', headerName: 'Clase i-abc', width: 100, filter: true, valueFormatter: p => p.value ?? '—' },
+    { field: 'clase', headerName: 'Clase i-abc', width: 100, filter: true, valueFormatter: p => p.value ?? (calculandoClase ? '…' : '—') },
     { field: 'sugerido', headerName: 'Sugerido nuestro', width: 120, valueFormatter: num, type: 'rightAligned' },
     { field: 'cantidad_pedida', headerName: 'Solicitado', width: 100, valueFormatter: num, type: 'rightAligned', cellStyle: { fontWeight: 700 } },
     { field: 'cant_aprobar', headerName: 'A aprobar', width: 105, type: 'rightAligned', editable: p => p.data.estado === 'pendiente', cellStyle: p => p.data.estado === 'pendiente' ? { background: '#fffde7' } : undefined,
@@ -62,7 +75,7 @@ export default function AprobarAbastecimiento() {
     { field: 'nota', headerName: 'Nota de la solicitud', width: 220 },
     { field: 'resuelto_por', headerName: 'Resuelta por', width: 160 },
     { field: 'nota_resolucion', headerName: 'Nota de resolución', width: 200 },
-  ], [])
+  ], [calculandoClase])
   const total = filas.length
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 1.5, minHeight: 500 }}>

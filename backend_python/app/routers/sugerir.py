@@ -138,6 +138,7 @@ def crear(b: Nueva, user=Depends(requiere("sugerir_abastecimiento"))):
             dias = round(d["inv"] / (d["adu"] / 30), 1) if d["adu"] and d["adu"] > 0 and d["inv"] is not None else None
             c.execute(text("""INSERT INTO ddmrp.solicitud_abast_linea (solicitud_id, producto_id, cantidad_pedida, sugerido, inventario, en_transito, dias_inventario, zona_buffer)
                               VALUES (:s, :p, :q, :sug, :i, :t, :d, :z)"""), {"s": sid, "p": p, "q": q, "sug": d["sug"], "i": d["inv"], "t": d["tr"], "d": dias, "z": d["zona"]})
+    sugerir.precalentar_clases(b.empresa, b.bodega_id)      # la clase i-abc queda lista antes de que quien aprueba abra la pantalla
     bitacora.evento("aprobacion", bitacora.usuario_de(user), f"Solicitud de abastecimiento #{sid}: {len(pedido)} items para {b.bodega_id} ({b.empresa})",
                     {"solicitud": sid, "tienda": b.bodega_id, "empresa": b.empresa, "items": len(pedido)})
     return {"ok": True, "id": sid, "items": len(pedido)}
@@ -193,15 +194,26 @@ def pendientes(empresa: str | None = None, estado: str = "pendiente", user=Depen
                       AND g.ejecucion_id = (SELECT max(id) FROM ddmrp.ejecucion_motor WHERE estado = 'ok' AND empresa = s.empresa)
             WHERE s.empresa = ANY(:e) AND (:st = 'todas' OR l.estado = :st)
             ORDER BY l.id DESC LIMIT 5000"""), {"e": emps, "st": estado, "meses": _meses_3()}).mappings()]
-    clases: dict[tuple, dict] = {}
-    for f in filas:
+    clases: dict[tuple, dict | None] = {}
+    for f in filas:         # la clase i-abc solo se lee de la cache (rapido); lo que falta lo pide la pantalla aparte en /clases para no hacer esperar la lista
         k = (f["empresa"], f["bodega_id"])
         if k not in clases:
-            clases[k] = sugerir.clase_items(*k) if estado in ("pendiente", "todas") else {}
-        f["clase"] = clases[k].get(f["producto_id"])
+            clases[k] = sugerir.clase_en_cache(*k) if estado in ("pendiente", "todas") else {}
+        f["clase"] = (clases[k] or {}).get(f["producto_id"])
         adu = f.pop("adu") or 0
         f["dias_inventario"] = round(f["inventario"] / (adu / 30), 1) if adu > 0 and f["inventario"] is not None else None
-    return {"filas": filas}
+    faltan = sorted({k for k, v in clases.items() if v is None})
+    return {"filas": filas, "clases_faltan": [{"empresa": e, "bodega_id": b} for e, b in faltan]}
+
+
+@router.get("/clases")
+def clases(empresa: str, bodegas: str, user=Depends(requiere("aprobar_abastecimiento"))):
+    """Clase i-abc de los items de unas tiendas (separadas por coma): {tienda: {producto: clase}}. La primera vez tras correr el motor tarda unos segundos."""
+    _empresas_ok(user, empresa)
+    lista = [b.strip() for b in bodegas.split(",") if b.strip()][:60]
+    if empresa not in EMPRESAS or not lista:
+        raise HTTPException(400, "Empresa o tiendas no validas")
+    return sugerir.clases_de(empresa, lista)
 
 
 class Resolver(BaseModel):
