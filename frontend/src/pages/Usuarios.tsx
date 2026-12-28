@@ -29,7 +29,7 @@ const NOM_EMP: Record<string, string> = { '05': 'Funat', '21': 'Stores' }
 const alcance = (u: Usr) => `${(u.empresas ?? []).length ? (u.empresas ?? []).map(e => NOM_EMP[e] ?? e).join(' + ') : 'Ambas empresas'} · ${u.bodegas.length ? u.bodegas.length + ' tienda(s)' : 'Todas las tiendas'} · ${u.categorias.length ? u.categorias.length + ' lab(s)' : 'todos los labs'}`
 
 /* ---------------- Usuarios ---------------- */
-function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string) => void }) {
+function Usuarios({ perfiles, setMsg, vendedoras = false }: { perfiles: Perfil[]; setMsg: (s: string) => void; vendedoras?: boolean }) {
   const { yo } = useYo()
   const [q, setQ] = useState('')
   const [ed, setEd] = useState<Partial<Usr> & { nuevo?: boolean } | null>(null)
@@ -67,8 +67,8 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
 
   const filas = useMemo(() => {
     const s = q.trim().toLowerCase()
-    return lista.filter(u => !s || u.usuario_id.toLowerCase().includes(s) || (u.nombre ?? '').toLowerCase().includes(s) || (u.perfil ?? '').toLowerCase().includes(s))
-  }, [lista, q])
+    return lista.filter(u => (u.perfil_id === 'vendedora') === vendedoras).filter(u => !s || u.usuario_id.toLowerCase().includes(s) || (u.nombre ?? '').toLowerCase().includes(s) || (u.perfil ?? '').toLowerCase().includes(s))
+  }, [lista, q, vendedoras])
 
   const guardar = async (u: Partial<Usr>, cerrar = true) => {
     try {
@@ -93,10 +93,10 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
         <Button variant="outlined" onClick={abrirEnlace} title="Enlace del botón «¿Olvidaste tu clave?» de la pantalla de entrada">Enlace de clave</Button>
         <Button variant="outlined" startIcon={<Visibility />} onClick={() => setVc({ perfil_id: perfiles[0]?.perfil_id ?? '', bodegas: [], categorias: [], empresas: [] })}
           title="Entrar como un perfil, sin reloj, para ver sus menús">Ver como perfil</Button>
-        <Button variant="contained" startIcon={<Add />} onClick={() => setEd({ nuevo: true, usuario_id: '', nombre: '', perfil_id: 'consulta', activo: true, bodegas: [], categorias: [], empresas: [] })}>Agregar usuario</Button>
+        <Button variant="contained" startIcon={<Add />} onClick={() => setEd({ nuevo: true, usuario_id: '', nombre: '', perfil_id: vendedoras ? 'vendedora' : 'consulta', activo: true, bodegas: [], categorias: [], empresas: [] })}>{vendedoras ? 'Agregar vendedora' : 'Agregar usuario'}</Button>
       </Stack>
       <Typography variant="body2" color="text.secondary">
-        La clave sigue siendo la de reloj. Aquí se decide qué puede hacer cada persona (perfil) y sobre qué tiendas y laboratorios. Quien no esté en esta lista entra pero no ve nada.
+        La clave sigue siendo la de reloj. Aquí se decide qué puede hacer cada persona (perfil) y sobre qué tiendas y laboratorios. Quien no esté en esta lista entra pero no ve nada.{vendedoras && ' Las vendedoras se registran solas al entrar por reloj si su cédula tiene zona; aquí puedes desactivarlas. Ven las tiendas activas de sus zonas (campo «zona de reloj» de la bitácora), no el alcance de tiendas.'}
       </Typography>
       <Paper variant="outlined" sx={{ overflow: 'auto' }}>
         <Table size="small">
@@ -109,7 +109,7 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
                 <TableCell>{u.usuario_id}{u.bootstrap && <Chip size="small" label="ADMIN_BOOTSTRAP" sx={{ ml: 1 }} title="Entra siempre como administrador por la configuración del servidor" />}</TableCell>
                 <TableCell>{u.nombre}{u.email ? <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>{u.email}</Box> : null}</TableCell>
                 <TableCell><Chip size="small" label={u.perfil ?? 'sin perfil'} color={u.perfil_id === 'administrador' ? 'primary' : 'default'} /></TableCell>
-                <TableCell>{u.perfil_id === 'administrador' ? 'Todo' : alcance(u)}</TableCell>
+                <TableCell>{u.perfil_id === 'administrador' ? 'Todo' : u.perfil_id === 'vendedora' ? `${(u.empresas ?? []).length ? (u.empresas ?? []).map((e: string) => NOM_EMP[e] ?? e).join(' + ') : 'Ambas empresas'} · tiendas de sus zonas de reloj` : alcance(u)}</TableCell>
                 <TableCell><Switch size="small" checked={u.activo} disabled={u.usuario_id === yo?.id}
                   onChange={e => guardar({ ...u, activo: e.target.checked }, false)} /></TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -343,10 +343,10 @@ export default function UsuariosPage() {
   const { datos: catD } = useConsulta<{ permisos: Perm[] }>(['usuarios-catalogo'], '/usuarios/catalogo')
   const permisos = catD?.permisos ?? LISTA0
   return (
-    <Box sx={{ maxWidth: tab === 1 ? 'none' : 1100, mx: 'auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 }}>   {/* la matriz de perfiles usa todo el ancho; Usuarios queda más angosta */}
+    <Box sx={{ maxWidth: tab === 2 ? 'none' : 1100, mx: 'auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 }}>   {/* la matriz de perfiles usa todo el ancho; Usuarios queda más angosta */}
       <Typography variant="h6" sx={{ fontWeight: 700 }}>Usuarios y perfiles</Typography>
-      <Tabs value={tab} onChange={(_, v) => { setTab(v); cargar() }}><Tab label="Usuarios" /><Tab label="Perfiles y permisos" /></Tabs>
-      {tab === 0 ? <Usuarios perfiles={perfiles} setMsg={setMsg} /> : <Perfiles perfiles={perfiles} permisos={permisos} recargar={cargar} setMsg={setMsg} />}
+      <Tabs value={tab} onChange={(_, v) => { setTab(v); cargar() }}><Tab label="Usuarios" /><Tab label="Vendedoras" /><Tab label="Perfiles y permisos" /></Tabs>
+      {tab < 2 ? <Usuarios key={tab} perfiles={perfiles} setMsg={setMsg} vendedoras={tab === 1} /> : <Perfiles perfiles={perfiles} permisos={permisos} recargar={cargar} setMsg={setMsg} />}
       <Aviso msg={msg || (errPerf ? 'Error: ' + errPerf : '')} onClose={() => setMsg('')} />
     </Box>)
 }
