@@ -93,7 +93,7 @@ async def _renovar_sesion(request: Request, call_next):
 app.middleware("http")(prov_core.acotar_proveedor)       # el ultimo que se agrega es el mas externo: corre antes que todo lo demas
 
 
-for r in (proveedor, proveedores_admin, auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento):
+for r in (proveedor, proveedores_admin, auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento, sugerir):
     app.include_router(r.router, prefix="/api")
 
 
