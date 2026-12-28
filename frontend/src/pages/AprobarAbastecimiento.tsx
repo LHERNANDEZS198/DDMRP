@@ -48,6 +48,7 @@ export default function AprobarAbastecimiento() {
     { field: 'inventario', headerName: 'Inventario', width: 100, valueFormatter: num, type: 'rightAligned' },
     { field: 'en_transito', headerName: 'Tránsito', width: 95, valueFormatter: num, type: 'rightAligned' },
     { field: 'dias_inventario', headerName: 'Días inv.', width: 90, type: 'rightAligned', valueFormatter: p => p.value == null ? '—' : Number(p.value).toLocaleString('es-CO', { maximumFractionDigits: 1 }) },
+    { field: 'venta_mensual', headerName: 'Venta mensual (prom. 3 m)', width: 150, valueFormatter: num, type: 'rightAligned' },
     { field: 'zona', headerName: 'Zona buffer', width: 110, filter: true, cellRenderer: (p: any) => p.value ? <span style={{ color: COLOR_ZONA[p.value] ?? '#555', fontWeight: 700 }}>{p.value}</span> : '—' },
     { field: 'clase', headerName: 'Clase i-abc', width: 100, filter: true, valueFormatter: p => p.value ?? '—' },
     { field: 'sugerido', headerName: 'Sugerido nuestro', width: 120, valueFormatter: num, type: 'rightAligned' },

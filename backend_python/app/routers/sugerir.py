@@ -2,6 +2,7 @@
 del DDMRP, ponen su cantidad y envian la solicitud. Aprobadores (permiso «aprobar_abastecimiento»): ven lo pendiente por empresa, con la zona del buffer y la clase i-abc,
 cambian la cantidad o rechazan; lo aprobado entra a la matriz de despacho como fila APROBADA (ver app/sugerir.py). Queda quien monto cada solicitud, para que tienda y cuando."""
 import logging
+from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -14,6 +15,22 @@ router = APIRouter(prefix="/sugerir", tags=["sugerir"])
 log = logging.getLogger("sugerir")
 MAX_LINEAS = 300
 MAX_CANT = 100000
+
+
+VENTA_3M = ("(SELECT COALESCE(sum(v.cantidad), 0)::float8 / 3.0 FROM ddmrp.ventas_mensual v WHERE v.empresa = s.empresa AND v.bodega_id = s.bodega_id "
+            "AND v.producto_id = s.producto_id AND v.mes = ANY(CAST(:meses AS text[])))")
+
+
+def _meses_3() -> list[str]:
+    """Los 3 meses completos anteriores al actual (YYYYMM): la venta mensual que se muestra es su promedio."""
+    hoy = date.today(); y, m = hoy.year, hoy.month
+    out = []
+    for _ in range(3):
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+        out.append(f"{y:04d}{m:02d}")
+    return out
 
 
 def _ultima(emp: str) -> str:
@@ -61,7 +78,7 @@ def items(empresa: str, bodega_id: str, laboratorio: str | None = None, q: str |
         busca = bool(q and q.strip())
         r = c.execute(text(f"""SELECT s.producto_id, mi.descripcion, mi.categoria AS laboratorio, COALESCE(NULLIF(btrim(lb.nombre), ''), mi.categoria) AS laboratorio_nombre,
                                       s.inventario::float8 AS inventario, s.en_transito::float8 AS en_transito, s.adu::float8 AS adu,
-                                      s.cantidad_sugerida::float8 AS sugerido, s.unidad_despacho::float8 AS unidad_despacho
+                                      s.cantidad_sugerida::float8 AS sugerido, s.unidad_despacho::float8 AS unidad_despacho, {VENTA_3M} AS venta_mensual
                                FROM ddmrp.sugerencias_envio s JOIN ddmrp.maestro_item mi ON mi.empresa = s.empresa AND mi.producto_id = s.producto_id
                                     LEFT JOIN ddmrp.laboratorio lb ON lb.empresa = mi.empresa AND lb.codigo = mi.categoria
                                WHERE s.ejecucion_id = {_ultima(empresa)} AND s.empresa = :e AND s.bodega_id = :b AND {CON_CEDI} AND {SIN_ENVIO} AND {ACTIVO}
@@ -69,7 +86,7 @@ def items(empresa: str, bodega_id: str, laboratorio: str | None = None, q: str |
                                  AND (:busca OR s.zona::text <> 'NO_APLICA')
                                  AND (NOT :busca OR s.producto_id ILIKE :q OR mi.descripcion ILIKE :q)
                                ORDER BY (s.cantidad_sugerida > 0) DESC, mi.descripcion LIMIT :n"""),
-                      {"e": empresa, "b": bodega_id, "l": laboratorio or None, "busca": busca, "q": f"%{(q or '').strip()}%", "n": limit})
+                      {"e": empresa, "b": bodega_id, "l": laboratorio or None, "busca": busca, "q": f"%{(q or '').strip()}%", "n": limit, "meses": _meses_3()})
         filas = []
         for x in r.mappings():
             d = dict(x)
@@ -165,7 +182,9 @@ def pendientes(empresa: str | None = None, estado: str = "pendiente", user=Depen
                    l.sugerido::float8 AS sugerido_al_pedir, l.inventario::float8 AS inventario_al_pedir, l.en_transito::float8 AS transito_al_pedir, l.dias_inventario::float8 AS dias_al_pedir,
                    COALESCE(NULLIF(l.resuelto_nombre, ''), l.resuelto_por) AS resuelto_por, l.resuelto_en, l.nota_resolucion, l.despachada_en,
                    g.inventario::float8 AS inventario, g.en_transito::float8 AS en_transito, g.adu::float8 AS adu, g.zona::text AS zona, g.cantidad_sugerida::float8 AS sugerido,
-                   g.stock_cedi::float8 AS stock_cedi, g.unidad_despacho::float8 AS unidad_despacho
+                   g.stock_cedi::float8 AS stock_cedi, g.unidad_despacho::float8 AS unidad_despacho,
+                   (SELECT COALESCE(sum(v.cantidad), 0)::float8 / 3.0 FROM ddmrp.ventas_mensual v WHERE v.empresa = s.empresa AND v.bodega_id = s.bodega_id
+                       AND v.producto_id = l.producto_id AND v.mes = ANY(CAST(:meses AS text[]))) AS venta_mensual
             FROM ddmrp.solicitud_abast_linea l JOIN ddmrp.solicitud_abast s ON s.id = l.solicitud_id
                  LEFT JOIN ddmrp.abast_bitacora b ON b.empresa = s.empresa AND b.bodega_id = s.bodega_id
                  LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = s.empresa AND mi.producto_id = l.producto_id
@@ -173,7 +192,7 @@ def pendientes(empresa: str | None = None, estado: str = "pendiente", user=Depen
                  LEFT JOIN ddmrp.sugerencias_envio g ON g.empresa = s.empresa AND g.bodega_id = s.bodega_id AND g.producto_id = l.producto_id
                       AND g.ejecucion_id = (SELECT max(id) FROM ddmrp.ejecucion_motor WHERE estado = 'ok' AND empresa = s.empresa)
             WHERE s.empresa = ANY(:e) AND (:st = 'todas' OR l.estado = :st)
-            ORDER BY l.id DESC LIMIT 5000"""), {"e": emps, "st": estado}).mappings()]
+            ORDER BY l.id DESC LIMIT 5000"""), {"e": emps, "st": estado, "meses": _meses_3()}).mappings()]
     clases: dict[tuple, dict] = {}
     for f in filas:
         k = (f["empresa"], f["bodega_id"])

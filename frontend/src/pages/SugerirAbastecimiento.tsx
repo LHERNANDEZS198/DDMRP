@@ -6,7 +6,7 @@ import { useDocumentTitle } from '../hooks'
 import { NOMBRE_EMPRESA } from '../Empresa'
 
 type Tienda = { empresa: string; bodega_id: string; nombre: string; zona?: string }
-type Item = { producto_id: string; descripcion: string; laboratorio: string; laboratorio_nombre: string; inventario: number; en_transito: number; dias_inventario: number | null; sugerido: number; unidad_despacho: number }
+type Item = { producto_id: string; descripcion: string; laboratorio: string; laboratorio_nombre: string; inventario: number; en_transito: number; dias_inventario: number | null; venta_mensual: number | null; sugerido: number; unidad_despacho: number }
 type Lab = { codigo: string; nombre: string; items: number }
 type Linea = { producto_id: string; descripcion: string; cantidad: string }
 
@@ -102,7 +102,7 @@ export default function SugerirAbastecimiento() {
           <Table size="small" stickyHeader>
             <TableHead><TableRow>
               <TableCell>Item</TableCell><TableCell>Descripción</TableCell><TableCell align="right">Inventario</TableCell><TableCell align="right">Tránsito</TableCell>
-              <TableCell align="right">Días de inv.</TableCell><TableCell align="right">Sugerido</TableCell><TableCell align="right" sx={{ width: 110 }}>Tu cantidad</TableCell><TableCell />
+              <TableCell align="right">Días de inv.</TableCell><TableCell align="right"><Tooltip title="Promedio de lo vendido en esta tienda en los 3 últimos meses completos"><span>Venta mensual</span></Tooltip></TableCell><TableCell align="right">Sugerido</TableCell><TableCell align="right" sx={{ width: 110 }}>Tu cantidad</TableCell><TableCell />
             </TableRow></TableHead>
             <TableBody>
               {items.map(i => { const en = carrito.some(x => x.producto_id === i.producto_id); return (
@@ -110,6 +110,7 @@ export default function SugerirAbastecimiento() {
                   <TableCell>{i.producto_id}</TableCell><TableCell>{i.descripcion}</TableCell>
                   <TableCell align="right">{n0(i.inventario)}</TableCell><TableCell align="right">{n0(i.en_transito)}</TableCell>
                   <TableCell align="right">{i.dias_inventario == null ? '—' : i.dias_inventario.toLocaleString('es-CO', { maximumFractionDigits: 1 })}</TableCell>
+                  <TableCell align="right">{n0(i.venta_mensual)}</TableCell>
                   <TableCell align="right"><b>{n0(i.sugerido)}</b></TableCell>
                   <TableCell align="right"><TextField size="small" type="number" value={valor(i)} onChange={e => setCant(c => ({ ...c, [i.producto_id]: e.target.value }))} inputProps={{ min: 0, style: { textAlign: 'right', padding: '4px 6px' } }} /></TableCell>
                   <TableCell><Button size="small" variant={en ? 'outlined' : 'contained'} onClick={() => agregar(i)}>{en ? 'Actualizar' : 'Agregar'}</Button></TableCell>
