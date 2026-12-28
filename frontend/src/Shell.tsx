@@ -21,6 +21,7 @@ import SettingsIcon from '@mui/icons-material/Settings'
 import Storefront from '@mui/icons-material/Storefront'
 import AddShoppingCart from '@mui/icons-material/AddShoppingCart'
 import TaskAlt from '@mui/icons-material/TaskAlt'
+import Inventory2 from '@mui/icons-material/Inventory2'
 import { useYo } from './Yo'
 import { NOMBRE_EMPRESA, useEmpresa } from './Empresa'
 import { BannerSalud } from './Salud'
@@ -84,6 +85,12 @@ export default function Shell() {
   const CONFIG = ['/motor', '/reglas', '/compras/reglas', '/usuarios', '/proveedores', '/log', '/diagnostico']
   const CONFIG_OK = NAV_OK.filter(n => CONFIG.includes(n.to))
   const [anclaC, setAnclaC] = useState<HTMLElement | null>(null)
+  // menú «Abastecimiento»: sugerir, aprobar, matriz de despacho y auditoría en un solo desplegable (si solo ve una, queda el botón directo)
+  const ABAST = ['/sugerir-abastecimiento', '/aprobar-abastecimiento', '/despacho', '/auditoria']
+  const ABAST_OK = ABAST.map(t => NAV_OK.find(n => n.to === t)).filter(Boolean) as typeof NAV
+  const agrupaAbast = ABAST_OK.length > 1
+  const [anclaA, setAnclaA] = useState<HTMLElement | null>(null)
+  const enAbast = ABAST.some(t => loc.pathname.startsWith(t))
   const enConfig = CONFIG.some(t => loc.pathname.startsWith(t))
   const enInformes = VISTAS.some(v => v.to === '/control' ? loc.pathname === '/control' : loc.pathname.startsWith(v.to))
   const titulo = VISTAS.find(v => loc.pathname === v.to)?.label ?? NAV.find(n => !(n as any).vistas && loc.pathname.startsWith(n.to))?.label ?? ''
@@ -97,7 +104,15 @@ export default function Shell() {
           {movil && <IconButton color="inherit" edge="start" onClick={() => setAbierto(true)}><MenuIcon /></IconButton>}
           <Box component="img" src={logoNav} alt="" sx={{ height: 28, borderRadius: 1, bgcolor: 'white', p: .3, flexShrink: 0, display: { xs: 'none', sm: 'block' } }} />
           <Typography sx={{ fontWeight: 700, mr: { xs: 0, md: 2 }, display: { xs: 'none', sm: 'block' } }}>DDMRP</Typography>
-          {!movil ? (<>{NAV_OK.filter(n => !CONFIG.includes(n.to) && !(ambosMaestros && n.to === '/compras/maestros')).map(n => (n as any).vistas ? (
+          {!movil ? (<>{NAV_OK.filter(n => !CONFIG.includes(n.to) && !(ambosMaestros && n.to === '/compras/maestros') && !(agrupaAbast && ABAST.includes(n.to) && n.to !== ABAST_OK[0].to)).map(n => agrupaAbast && n.to === ABAST_OK[0].to ? (
+            <Box key="abast">
+              <Button color="inherit" startIcon={<Inventory2 />} endIcon={<ExpandMore />} onClick={e => setAnclaA(e.currentTarget)}
+                sx={{ opacity: enAbast ? 1 : .75, borderBottom: enAbast ? `2px solid ${stores ? '#f9e013' : '#fff'}` : '2px solid transparent', borderRadius: 0 }}>Abastecimiento</Button>
+              <Menu anchorEl={anclaA} open={!!anclaA} onClose={() => setAnclaA(null)}>
+                {ABAST_OK.map(a => <MenuItem key={a.to} selected={loc.pathname.startsWith(a.to)} onClick={() => { setAnclaA(null); nav(a.to) }}>
+                  <ListItemIcon sx={{ minWidth: 34 }}>{a.icon}</ListItemIcon>{a.label}</MenuItem>)}
+              </Menu>
+            </Box>) : (n as any).vistas ? (
             <Box key={n.to}>
               <Button color="inherit" startIcon={n.icon} endIcon={<ExpandMore />} onClick={e => setAnclaV(e.currentTarget)}
                 sx={{ opacity: activo(n) ? 1 : .75, borderBottom: activo(n) ? `2px solid ${stores ? '#f9e013' : '#fff'}` : '2px solid transparent', borderRadius: 0 }}>{n.label}</Button>
@@ -183,7 +198,8 @@ export default function Shell() {
               </Collapse>
               <Divider />
             </>)}
-            {[{ titulo: 'Operar', tos: ['/despacho', '/compras/necesidades', '/auditoria'] },
+            {[{ titulo: 'Abastecimiento', tos: ABAST },
+              { titulo: 'Operar', tos: ['/compras/necesidades'] },
               { titulo: 'Maestros', tos: ['/config', '/compras/maestros'] },
               { titulo: 'Config', tos: ['/motor', '/reglas', '/compras/reglas', '/usuarios', '/log', '/diagnostico'] }].map(sec => {
               const items = NAV_OK.filter(n => sec.tos.includes(n.to))
