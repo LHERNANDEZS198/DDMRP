@@ -5,6 +5,8 @@ import Add from '@mui/icons-material/Add'
 import Edit from '@mui/icons-material/Edit'
 import DeleteOutline from '@mui/icons-material/DeleteOutline'
 import Visibility from '@mui/icons-material/Visibility'
+import LockOpen from '@mui/icons-material/LockOpen'
+import Alert from '@mui/material/Alert'
 import { api, verComo } from '../api'
 import Aviso from '../Aviso'
 import { useYo } from '../Yo'
@@ -31,6 +33,20 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
   const { yo } = useYo()
   const [q, setQ] = useState('')
   const [ed, setEd] = useState<Partial<Usr> & { nuevo?: boolean } | null>(null)
+  const [ac, setAc] = useState<{ id: string; info?: any; clave: string; res?: any; cargando?: boolean } | null>(null)
+  const abrirAcceso = async (id: string) => {
+    setAc({ id, clave: '', cargando: true })
+    try { const info = await api('/usuarios/' + encodeURIComponent(id) + '/acceso'); setAc({ id, info, clave: '' }) }
+    catch (e: any) { setAc(null); setMsg('Error: ' + e.message) }
+  }
+  const desbloquear = async () => {
+    try { await api('/usuarios/' + encodeURIComponent(ac!.id) + '/desbloquear', { method: 'POST' }); setMsg('Bloqueo quitado: ' + ac!.id + ' ya puede intentar entrar'); await abrirAcceso(ac!.id) }
+    catch (e: any) { setMsg('Error: ' + e.message) }
+  }
+  const probar = async () => {
+    try { const res = await api('/usuarios/' + encodeURIComponent(ac!.id) + '/probar-clave', { method: 'POST', body: JSON.stringify({ clave: ac!.clave }) }); setAc(a => ({ ...a!, res })) }
+    catch (e: any) { setMsg('Error: ' + e.message) }
+  }
   const [vc, setVc] = useState<{ perfil_id: string; bodegas: string[]; categorias: string[]; empresas: string[] } | null>(null)
   const { datos: listaD, error: errLista, recargar: cargar } = useConsulta<Usr[]>(['usuarios'], '/usuarios')
   const lista = listaD ?? LISTA0
@@ -92,6 +108,7 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   <Tooltip title="Ver la aplicación como este usuario (sin reloj)"><span><IconButton size="small" disabled={!u.perfil_id || u.usuario_id === yo?.id}
                     onClick={() => verComo(u.perfil_id!, u.bodegas, u.categorias, u.empresas ?? []).catch(e => setMsg('Error: ' + e.message))}><Visibility fontSize="small" /></IconButton></span></Tooltip>
+                  <Tooltip title="Problemas para entrar: ver bloqueo, comparar clave"><IconButton size="small" onClick={() => abrirAcceso(u.usuario_id)}><LockOpen fontSize="small" /></IconButton></Tooltip>
                   <Tooltip title="Editar"><IconButton size="small" onClick={() => setEd(u)}><Edit fontSize="small" /></IconButton></Tooltip>
                   <Tooltip title="Quitar acceso"><span><IconButton size="small" disabled={u.usuario_id === yo?.id} onClick={() => borrar(u)}><DeleteOutline fontSize="small" /></IconButton></span></Tooltip>
                 </TableCell>
@@ -167,6 +184,31 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
           <Button onClick={() => setEd(null)}>Cancelar</Button>
           <Button variant="contained" disabled={!ed?.usuario_id?.trim() || !ed?.perfil_id} onClick={() => guardar(ed!)}>Guardar</Button>
         </DialogActions>
+      </Dialog>
+      <Dialog open={!!ac} onClose={() => setAc(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Acceso de {ac?.id}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            {ac?.info && <>
+              {ac.info.bloqueado_min > 0
+                ? <Alert severity="warning" action={<Button color="inherit" size="small" onClick={desbloquear}>Quitar bloqueo</Button>}>Bloqueado por intentos fallidos: faltan ~{ac.info.bloqueado_min} min.</Alert>
+                : <Alert severity="success">No está bloqueado{ac.info.fallos ? ` (lleva ${ac.info.fallos} intento(s) fallido(s)` + ')' : ''}.</Alert>}
+              {!ac.info.reloj && <Alert severity="error">No se pudo consultar reloj: {ac.info.error_reloj}</Alert>}
+              {ac.info.reloj && !ac.info.filas_reloj && <Alert severity="error">No existe en reloj con ese código: ese es el motivo de «credenciales inválidas».</Alert>}
+              {ac.info.filas_reloj > 1 && <Alert severity="warning">Aparece {ac.info.filas_reloj} veces en reloj; el login usa la primera fila.</Alert>}
+              {ac.info.tipo_clave && <Typography variant="body2">Clave guardada en reloj: <b>{ac.info.tipo_clave}</b></Typography>}
+              <Typography variant="body2">En esta aplicación: <b>{!ac.info.en_app ? 'no está dado de alta (créalo en Usuarios)' : ac.info.activo_en_app ? 'activo' : 'inactivo'}</b></Typography>
+              <TextField size="small" label="Clave que dice tener el usuario" value={ac.clave} onChange={e => setAc(a => ({ ...a!, clave: e.target.value, res: undefined }))}
+                helperText="Solo se compara contra reloj; no se guarda ni se muestra, y no cuenta como intento fallido" autoComplete="off" />
+              <Button variant="outlined" disabled={!ac.clave} onClick={probar}>Comparar con la guardada</Button>
+              {ac.res && (ac.res.coincide
+                ? <Alert severity="success">Coincide: la clave es correcta. Si aun así no entra, es el bloqueo, que esté inactivo en la app o que la esté escribiendo distinto.</Alert>
+                : <Alert severity="error">No coincide. {ac.res.motivo}</Alert>)}
+            </>}
+            {ac?.cargando && <Typography variant="body2" color="text.secondary">Consultando…</Typography>}
+          </Stack>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setAc(null)}>Cerrar</Button></DialogActions>
       </Dialog>
     </Stack>)
 }

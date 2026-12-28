@@ -7,6 +7,8 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from ..config import settings
 from ..db import pg, mysql_engine
+from .. import limite
+from ..auth.mysql_auth import verify_password
 from ..security import olvidar, crear_token, usuario_actual, requiere, permisos, PERMISOS, CLAVES_PERMISO, EMPRESAS, _bootstrap
 
 router = APIRouter(prefix="/usuarios", tags=["usuarios"], dependencies=[Depends(requiere("admin_usuarios"))])
@@ -180,6 +182,80 @@ def ver_como(b: VerComoIn, user=Depends(usuario_actual)):
         _audit(c, user, uid, "ver_como", None, f"{b.perfil_id} t={len(bodegas) or 'todas'} l={len(cats) or 'todos'}")
     olvidar(uid)
     return {"access_token": crear_token({"id": uid, "nombre": nombre}, 120), "token_type": "bearer", "usuario": nombre}
+
+
+# ---------- soporte de acceso (clave en reloj, bloqueo por intentos) ----------
+def _filas_reloj(usuario_id: str) -> list[dict]:
+    with mysql_engine().connect() as c:
+        return [dict(r) for r in c.execute(text(settings.auth_user_query), {"usuario": usuario_id.strip()}).mappings().all()]
+
+
+def _tipo_hash(h: str) -> str:
+    h = (h or "").strip()
+    if not h:
+        return "vacia"
+    if h.startswith(("$2y$", "$2a$", "$2b$")):
+        return "bcrypt"
+    if len(h) == 32:
+        return "md5"
+    return "formato desconocido (" + str(len(h)) + " caracteres): el login no la acepta nunca"
+
+
+@router.get("/{usuario_id}/acceso")
+def acceso_usuario(usuario_id: str):
+    """Diagnostico de por que alguien no entra: si existe en reloj, que tipo de clave tiene guardada (sin mostrarla),
+    si esta activo en esta app y si esta bloqueado por intentos fallidos."""
+    out: dict = {"usuario_id": usuario_id, **limite.estado(usuario_id)}
+    try:
+        filas = _filas_reloj(usuario_id)
+        out["reloj"] = True
+        out["filas_reloj"] = len(filas)
+        out["tipo_clave"] = _tipo_hash(filas[0].get("password_hash")) if filas else None
+    except Exception as e:  # noqa: BLE001
+        out["reloj"] = False
+        out["error_reloj"] = f"{type(e).__name__}: {str(e)[:160]}"
+    with pg.connect() as c:
+        r = c.execute(text("SELECT activo FROM ddmrp.usuario WHERE usuario_id = :u"), {"u": usuario_id.strip()}).first()
+    out["en_app"] = r is not None
+    out["activo_en_app"] = bool(r[0]) if r else False
+    return out
+
+
+@router.post("/{usuario_id}/desbloquear")
+def desbloquear_usuario(usuario_id: str, user=Depends(usuario_actual)):
+    estaba = limite.desbloquear(usuario_id)
+    with pg.begin() as c:
+        _audit(c, user, usuario_id.strip(), "desbloqueo_login", "bloqueado" if estaba else "sin bloqueo", None)
+    return {"ok": True, "estaba_bloqueado": estaba}
+
+
+class ClaveIn(BaseModel):
+    clave: str
+
+
+@router.post("/{usuario_id}/probar-clave")
+def probar_clave(usuario_id: str, b: ClaveIn, user=Depends(usuario_actual)):
+    """Compara la clave que el usuario dice tener contra la guardada en reloj. No la devuelve ni la guarda (el log solo dice si coincidio)
+    y no cuenta como intento fallido de login. Si no coincide prueba variantes tipicas (espacios, mayusculas) para decir cual es el problema."""
+    try:
+        filas = _filas_reloj(usuario_id)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"No se pudo consultar reloj ({type(e).__name__})")
+    if not filas:
+        return {"coincide": False, "motivo": "El usuario no existe en reloj con ese código (revisa el código tal cual está en USUARIOS.CODIGO)"}
+    guardada = filas[0].get("password_hash") or ""
+    tipo = _tipo_hash(guardada)
+    ok = verify_password(b.clave, guardada)
+    pista = None
+    if not ok:
+        for nombre, v in (("tiene espacios al inicio o al final", b.clave.strip()), ("es igual pero en minúsculas", b.clave.lower()), ("es igual pero en mayúsculas", b.clave.upper())):
+            if v != b.clave and verify_password(v, guardada):
+                pista = f"No coincide tal cual, pero SÍ coincide si la clave {nombre}"
+                break
+    with pg.begin() as c:
+        _audit(c, user, usuario_id.strip(), "probar_clave", None, "coincide" if ok else "no coincide")
+    return {"coincide": ok, "tipo_clave": tipo, "filas_reloj": len(filas), "pista": pista,
+            "motivo": None if ok else (pista or ("La clave guardada en reloj no es la que se escribió" if tipo in ("bcrypt", "md5") else "La clave guardada tiene un formato que esta app no puede verificar: hay que restablecerla en reloj"))}
 
 
 @router.put("/{usuario_id}")

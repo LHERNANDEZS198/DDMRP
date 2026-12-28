@@ -51,3 +51,22 @@ def acierto(usuario: str) -> None:
     k = _clave(usuario)
     with _lock:
         _fallos.pop(k, None); _bloqueado.pop(k, None)
+
+
+def estado(usuario: str) -> dict:
+    """Para el administrador: minutos que le faltan de bloqueo (0 = no esta bloqueado) y fallos recientes que lleva contados."""
+    k, ahora = _clave(usuario), time.monotonic()
+    ventana = settings.login_ventana_min * 60
+    with _lock:
+        hasta = _bloqueado.get(k) or 0
+        return {"bloqueado_min": max(0, int((hasta - ahora) // 60) + 1) if hasta > ahora else 0,
+                "fallos": len([t for t in _fallos.get(k, []) if ahora - t < ventana])}
+
+
+def desbloquear(usuario: str) -> bool:
+    """Quita el bloqueo y los fallos contados de ese usuario. True si estaba bloqueado o tenia fallos."""
+    k = _clave(usuario)
+    with _lock:
+        a = _bloqueado.pop(k, None) is not None
+        b = _fallos.pop(k, None) is not None
+        return a or b
