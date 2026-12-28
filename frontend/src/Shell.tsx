@@ -67,7 +67,7 @@ export const NAV = [
 
 export default function Shell() {
   const { yo, puede } = useYo(); const { empresa, setEmpresa, opciones } = useEmpresa()
-  const NAV_OK = NAV.filter(n => puede(...n.req))
+  const NAV_OK = NAV.filter(n => puede(...n.req) && (n.to !== '/sugerir-abastecimiento' || yo?.sugiere))
   const VISTAS_OK = VISTAS.filter(v => puede(...v.req) && (!v.compras || puede('ver_compras')))
   // quien ve los dos grupos de maestros tiene UN solo botón «Maestros» con un desplegable (DDMRP / compras); quien ve uno, el botón directo
   const ambosMaestros = puede('ver_maestros', 'cargar_maestros', 'sincronizar_siesa') && puede('ver_compras', 'cargar_maestros_compras')

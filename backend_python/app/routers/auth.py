@@ -53,7 +53,18 @@ def enlaces():
 @router.get("/me")
 def me(user=Depends(usuario_actual)):
     a = asignaciones(user["id"])
-    return {**user, "funciones": sorted(permisos(user["id"])), "es_admin": any(x["es_admin"] for x in a), "alcance": a,
+    fun = permisos(user["id"])
+    sugiere = False       # «Sugerir abastecimiento» solo se muestra a quien tiene tiendas en sus zonas de reloj (o si reloj no respondio: no se le esconde por eso)
+    if "sugerir_abastecimiento" in fun:
+        try:
+            from .. import sugerir
+            from ..db import pg
+            with pg.connect() as c:
+                sugiere = bool(sugerir.tiendas_de(c, user["id"])) or not sugerir.zonas_de(user["id"])["ok"]
+        except Exception:       # noqa: BLE001
+            log.exception("No se pudo revisar las tiendas de %s", user["id"])
+            sugiere = True
+    return {**user, "funciones": sorted(fun), "sugiere": sugiere, "es_admin": any(x["es_admin"] for x in a), "alcance": a,
             "empresas": empresas_permitidas(user["id"]) or list(EMPRESAS)}
 
 
