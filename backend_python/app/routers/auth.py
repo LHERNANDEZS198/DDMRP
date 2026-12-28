@@ -1,5 +1,5 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from ..auth.mysql_auth import autenticar, sigue_activo
 from ..security import crear_token, usuario_actual, asignaciones, permisos, empresas_permitidas, EMPRESAS, activo_en_app, olvidar
@@ -11,24 +11,38 @@ log = logging.getLogger("auth")
 
 
 @router.post("/login")
-def login(form: OAuth2PasswordRequestForm = Depends()):
-    limite.revisar(form.username)          # bloqueado por intentos fallidos: ni se consulta reloj
+def login(request: Request, form: OAuth2PasswordRequestForm = Depends()):
+    ip = limite.ip_cliente(request)
+    limite.revisar_login(form.username, ip)          # bloqueado por intentos fallidos (ese usuario desde esa IP, o esa IP): ni se consulta reloj
     try:
         u = autenticar(form.username, form.password)
     except Exception as e:  # reloj inalcanzable, columna inexistente, etc.: no es una clave mala
         log.exception("Fallo consultando el MySQL de reloj")
         raise HTTPException(503, f"No se pudo consultar reloj ({type(e).__name__}). Revisa AUTH_MYSQL_* y los logs del backend.")
     if not u or str(u["id"]).startswith(("prueba:", "prov:")):
-        limite.fallo(form.username)
-        log.warning("Login fallido de %r", form.username[:64])
+        limite.fallo_login(form.username, ip)
+        log.warning("Login fallido de %r desde %s", form.username[:64], ip)
         raise HTTPException(401, "Credenciales invalidas")
-    limite.acierto(form.username)
+    limite.acierto_login(form.username, ip)
     olvidar(u["id"])       # al entrar se pregunta de nuevo (no se confia en lo recordado)
     if not activo_en_app(u["id"]):
         raise HTTPException(403, "Tu usuario esta inactivo o no tiene acceso a esta aplicacion: pide que te habiliten en Usuarios")
     if settings.auth_activo_query.strip() and sigue_activo(u["id"]) is False:
         raise HTTPException(403, "Tu usuario ya no esta activo en reloj")
     return {"access_token": crear_token(u), "token_type": "bearer", "usuario": u["nombre"]}
+
+
+@router.get("/enlaces")
+def enlaces():
+    """Publico (lo usa la pantalla de login, antes de entrar): solo el enlace del boton «¿Olvidaste tu clave?». Se edita en Usuarios."""
+    from sqlalchemy import text
+    from ..db import pg
+    try:
+        with pg.connect() as c:
+            v = c.execute(text("SELECT valor FROM ddmrp.ajuste_texto WHERE clave = 'url_restablecer_clave'")).scalar()
+    except Exception:  # noqa: BLE001  tabla aun sin crear: el login no debe caerse por esto
+        v = ""
+    return {"restablecer": (v or "").strip()}
 
 
 @router.get("/me")

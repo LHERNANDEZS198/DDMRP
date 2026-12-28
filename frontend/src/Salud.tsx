@@ -2,6 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, u
 import { Alert, AlertTitle, Box, Button, CircularProgress } from '@mui/material'
 import { Link as RouterLink } from 'react-router-dom'
 import { api } from './api'
+import { alVolver, espaciar, oculta } from './actividad'
 import { useYo } from './Yo'
 import { useEmpresa } from './Empresa'
 
@@ -26,13 +27,18 @@ export function SaludProvider({ children }: { children: ReactNode }) {
   const refrescar = useCallback(() => setTic(t => t + 1), [])
   useEffect(() => {
     let vivo = true
+    let curso = false
     const tomar = async () => {
+      window.clearTimeout(timer.current)
       let sig = 30000
-      try { const s: Salud = await api('/admin/salud' + (una ? `?empresa=${una}` : '')); if (vivo) { setSalud(s); sig = s.en_curso ? 3000 : 30000 } } catch { /* sin conexión: reintenta */ }
-      if (vivo) timer.current = window.setTimeout(tomar, sig)
+      if (!oculta()) {      // pestaña oculta: no se consulta (al volver se consulta de una); si nadie toca la pantalla, se espacia
+        try { const s: Salud = await api('/admin/salud' + (una ? `?empresa=${una}` : '')); if (vivo) { setSalud(s); curso = !!s.en_curso; sig = curso ? 3000 : 30000 } } catch { /* sin conexión: reintenta */ }
+      }
+      if (vivo) timer.current = window.setTimeout(tomar, espaciar(sig, curso))
     }
     tomar()
-    return () => { vivo = false; window.clearTimeout(timer.current) }
+    const cancelar = alVolver(tomar)
+    return () => { vivo = false; window.clearTimeout(timer.current); cancelar() }
   }, [tic, una])
   return <SaludCtx.Provider value={{ salud, enCurso: !!salud?.en_curso, refrescar }}>{children}</SaludCtx.Provider>
 }

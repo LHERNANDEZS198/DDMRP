@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Alert, Box, Button, IconButton, InputAdornment, Paper, TextField } from '@mui/material'
 import PersonOutline from '@mui/icons-material/PersonOutline'
 import LockOutlined from '@mui/icons-material/LockOutlined'
@@ -10,6 +10,8 @@ import { VERDE } from './theme'
 export default function Login({ onOk, modo = 'personal' }: { onOk: () => void; modo?: 'personal' | 'proveedor' }) {
   const [u, setU] = useState(''); const [p, setP] = useState(''); const [ver, setVer] = useState(false)
   const [aviso] = useState(() => { try { const m = sessionStorage.getItem('aviso_sesion') || ''; sessionStorage.removeItem('aviso_sesion'); return m } catch { return '' } })
+  const [urlClave, setUrlClave] = useState('')      // enlace «¿Olvidaste tu clave?» (se edita en Usuarios); vacio = sin boton
+  useEffect(() => { if (modo === 'personal') fetch('/api/auth/enlaces').then(r => r.ok ? r.json() : null).then(j => setUrlClave(j?.restablecer ?? '')).catch(() => {}) }, [modo])
   const prov = modo === 'proveedor'; const [olvide, setOlvide] = useState(false); const [msg, setMsg] = useState('')
   const [err, setErr] = useState(''); const [cargando, setCargando] = useState(false)
   const enviar = async (e: React.FormEvent) => {
@@ -43,7 +45,8 @@ export default function Login({ onOk, modo = 'personal' }: { onOk: () => void; m
           {olvide
             ? <Button variant="contained" size="large" disabled={cargando || !u} onClick={pedirEnlace}>{cargando ? 'Enviando…' : 'Enviarme el enlace'}</Button>
             : <Button type="submit" variant="contained" size="large" disabled={cargando || !u || !p}>{cargando ? 'Entrando…' : 'Entrar'}</Button>}
-          {!prov && <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+          {!prov && <Box sx={{ display: 'flex', justifyContent: urlClave ? 'space-between' : 'flex-end' }}>
+            {urlClave && <Button size="small" href={urlClave}>¿Olvidaste tu clave?</Button>}
             <Button size="small" href={RUTA_PROVEEDOR}>Acceso para proveedores</Button>
           </Box>}
           {prov && <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>

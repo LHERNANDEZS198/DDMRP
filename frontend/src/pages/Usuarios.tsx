@@ -47,6 +47,12 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
     try { const res = await api('/usuarios/' + encodeURIComponent(ac!.id) + '/probar-clave', { method: 'POST', body: JSON.stringify({ clave: ac!.clave }) }); setAc(a => ({ ...a!, res })) }
     catch (e: any) { setMsg('Error: ' + e.message) }
   }
+  const [enl, setEnl] = useState<string | null>(null)      // enlace del boton «¿Olvidaste tu clave?» del login
+  const abrirEnlace = async () => { try { setEnl((await api('/usuarios/enlaces')).restablecer) } catch (e: any) { setMsg('Error: ' + e.message) } }
+  const guardarEnlace = async () => {
+    try { await api('/usuarios/enlaces', { method: 'PUT', body: JSON.stringify({ restablecer: enl ?? '' }) }); setMsg(enl?.trim() ? 'Enlace guardado' : 'Enlace quitado: el login ya no muestra el botón'); setEnl(null) }
+    catch (e: any) { setMsg('Error: ' + e.message) }
+  }
   const [vc, setVc] = useState<{ perfil_id: string; bodegas: string[]; categorias: string[]; empresas: string[] } | null>(null)
   const { datos: listaD, error: errLista, recargar: cargar } = useConsulta<Usr[]>(['usuarios'], '/usuarios')
   const lista = listaD ?? LISTA0
@@ -84,6 +90,7 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <TextField size="small" label="Buscar" value={q} onChange={e => setQ(e.target.value)} sx={{ minWidth: { sm: 260 } }} />
         <Box sx={{ flex: 1 }} />
+        <Button variant="outlined" onClick={abrirEnlace} title="Enlace del botón «¿Olvidaste tu clave?» de la pantalla de entrada">Enlace de clave</Button>
         <Button variant="outlined" startIcon={<Visibility />} onClick={() => setVc({ perfil_id: perfiles[0]?.perfil_id ?? '', bodegas: [], categorias: [], empresas: [] })}
           title="Entrar como un perfil, sin reloj, para ver sus menús">Ver como perfil</Button>
         <Button variant="contained" startIcon={<Add />} onClick={() => setEd({ nuevo: true, usuario_id: '', nombre: '', perfil_id: 'consulta', activo: true, bodegas: [], categorias: [], empresas: [] })}>Agregar usuario</Button>
@@ -185,13 +192,21 @@ function Usuarios({ perfiles, setMsg }: { perfiles: Perfil[]; setMsg: (s: string
           <Button variant="contained" disabled={!ed?.usuario_id?.trim() || !ed?.perfil_id} onClick={() => guardar(ed!)}>Guardar</Button>
         </DialogActions>
       </Dialog>
+      <Dialog open={enl !== null} onClose={() => setEnl(null)} fullWidth maxWidth="sm">
+        <DialogTitle>Botón «¿Olvidaste tu clave?» del login</DialogTitle>
+        <DialogContent>
+          <TextField fullWidth size="small" sx={{ mt: 1 }} label="Enlace" value={enl ?? ''} onChange={e => setEnl(e.target.value)}
+            helperText="Donde se cambia la clave (reloj). Vacío = el login no muestra el botón" />
+        </DialogContent>
+        <DialogActions><Button onClick={() => setEnl(null)}>Cancelar</Button><Button variant="contained" onClick={guardarEnlace}>Guardar</Button></DialogActions>
+      </Dialog>
       <Dialog open={!!ac} onClose={() => setAc(null)} fullWidth maxWidth="xs">
         <DialogTitle>Acceso de {ac?.id}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5} sx={{ mt: 0.5 }}>
             {ac?.info && <>
               {ac.info.bloqueado_min > 0
-                ? <Alert severity="warning" action={<Button color="inherit" size="small" onClick={desbloquear}>Quitar bloqueo</Button>}>Bloqueado por intentos fallidos: faltan ~{ac.info.bloqueado_min} min.</Alert>
+                ? <Alert severity="warning" action={<Button color="inherit" size="small" onClick={desbloquear}>Quitar bloqueo</Button>}>Bloqueado por intentos fallidos: faltan ~{ac.info.bloqueado_min} min{ac.info.ips_bloqueadas?.length ? ` (desde: ${ac.info.ips_bloqueadas.join(', ')})` : ''}.</Alert>
                 : <Alert severity="success">No está bloqueado{ac.info.fallos ? ` (lleva ${ac.info.fallos} intento(s) fallido(s)` + ')' : ''}.</Alert>}
               {!ac.info.reloj && <Alert severity="error">No se pudo consultar reloj: {ac.info.error_reloj}</Alert>}
               {ac.info.reloj && !ac.info.filas_reloj && <Alert severity="error">No existe en reloj con ese código: ese es el motivo de «credenciales inválidas».</Alert>}

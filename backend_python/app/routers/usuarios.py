@@ -258,6 +258,31 @@ def probar_clave(usuario_id: str, b: ClaveIn, user=Depends(usuario_actual)):
             "motivo": None if ok else (pista or ("La clave guardada en reloj no es la que se escribió" if tipo in ("bcrypt", "md5") else "La clave guardada tiene un formato que esta app no puede verificar: hay que restablecerla en reloj"))}
 
 
+class EnlaceIn(BaseModel):
+    restablecer: str = ""
+
+
+@router.get("/enlaces")
+def leer_enlaces():
+    with pg.connect() as c:
+        v = c.execute(text("SELECT valor FROM ddmrp.ajuste_texto WHERE clave = 'url_restablecer_clave'")).scalar()
+    return {"restablecer": v or ""}
+
+
+@router.put("/enlaces")
+def guardar_enlaces(b: EnlaceIn, user=Depends(usuario_actual)):
+    """Enlace del boton «¿Olvidaste tu clave?» del login (la clave se cambia en reloj). Vacio = el login no muestra el boton."""
+    v = (b.restablecer or "").strip()
+    if v and not re.fullmatch(r"https?://[^\s<>\"']+", v):
+        raise HTTPException(400, "El enlace debe empezar por https:// (o http://) y no llevar espacios")
+    with pg.begin() as c:
+        ant = c.execute(text("SELECT valor FROM ddmrp.ajuste_texto WHERE clave = 'url_restablecer_clave'")).scalar()
+        c.execute(text("INSERT INTO ddmrp.ajuste_texto (clave, valor, actualizado) VALUES ('url_restablecer_clave', :v, now()) "
+                       "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado = now()"), {"v": v})
+        _audit(c, user, "enlace_restablecer", "url", ant, v)
+    return {"restablecer": v}
+
+
 @router.put("/{usuario_id}")
 def guardar_usuario(usuario_id: str, b: UsuarioIn, user=Depends(usuario_actual)):
     usuario_id = usuario_id.strip()

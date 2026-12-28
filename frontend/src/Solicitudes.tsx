@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Badge, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material'
 import NotificationsIcon from '@mui/icons-material/Notifications'
 import { api } from './api'
+import { alVolver, inactivo, oculta } from './actividad'
 import { useYo } from './Yo'
 import { NOMBRE_EMPRESA } from './Empresa'
 
@@ -15,8 +16,10 @@ export function CampanaSolicitudes() {
     if (!activo) return
     let vivo = true
     const cargar = () => api('/solicitudes/contadores').then((r: any) => { if (vivo) setC(r) }).catch(() => { /* sin red: se reintenta */ })
-    cargar(); const t = setInterval(cargar, 60000); window.addEventListener('solicitudes-cambio', cargar)
-    return () => { vivo = false; clearInterval(t); window.removeEventListener('solicitudes-cambio', cargar) }
+    const sondeo = () => { if (!oculta() && !inactivo()) cargar() }      // pestaña oculta o pantalla desatendida: no se consulta
+    cargar(); const t = setInterval(sondeo, 60000); window.addEventListener('solicitudes-cambio', cargar)
+    const cancelar = alVolver(cargar)
+    return () => { vivo = false; clearInterval(t); window.removeEventListener('solicitudes-cambio', cargar); cancelar() }
   }, [activo])
   if (!activo) return null
   const tip = c ? `${c.pendientes} por aprobar · ${c.resueltas_sin_ver} respuestas nuevas a tus solicitudes` : 'Solicitudes'

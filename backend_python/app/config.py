@@ -103,6 +103,8 @@ class Settings(BaseSettings):
     login_max_fallos: int = 5
     login_ventana_min: int = 15
     login_bloqueo_min: int = 15
+    login_max_fallos_ip: int = 30        # fallos (con cualquier usuario) desde una misma IP publica antes de bloquear esa IP (rocio de claves)
+    login_max_fallos_usuario: int = 30   # fallos de un usuario sumando todas las IPs: bloquea solo a IPs que nunca entraron con ese usuario
     habilitar_docs: bool = False      # /docs y /openapi.json del backend (solo para desarrollo: HABILITAR_DOCS=true)
     core_bin: str = "/usr/local/bin/ddmrp_core"
     etl_cron_hour: int = 2

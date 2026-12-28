@@ -8,6 +8,7 @@ import { api } from '../api'
 import Aviso from '../Aviso'
 import { confirmar } from '../alertas'
 import { useDocumentTitle } from '../hooks'
+import { alVolver, oculta } from '../actividad'
 
 /** Pantalla de diagnóstico (solo administradores): consultas hechas, tiempos, consultas en curso y estado de la base. */
 type Consulta = { id: number; ts: string; usuario: string | null; metodo: string; ruta: string; params: Record<string, string>; http: number; estado: string
@@ -114,7 +115,7 @@ function Resumen({ setMsg }: { setMsg: (s: string) => void }) {
 function EnCurso({ setMsg }: { setMsg: (s: string) => void }) {
   const [filas, setFilas] = useState<any[]>([])
   const cargar = useCallback(() => api('/diagnostico/activas').then(x => setFilas(x.filas)).catch(e => setMsg('Error: ' + e.message)), [])
-  useEffect(() => { cargar(); const t = setInterval(cargar, 4000); return () => clearInterval(t) }, [cargar])
+  useEffect(() => { cargar(); const t = setInterval(() => { if (!oculta()) cargar() }, 4000); const cancelar = alVolver(cargar); return () => { clearInterval(t); cancelar() } }, [cargar])
   const cancelar = async (x: any) => {
     if (!(await confirmar('Cancelar la consulta', `Se cancela la consulta del proceso ${x.pid} (lleva ${x.segundos} s). Quien la pidió verá un error; la conexión no se cierra.`, { peligro: true, si: 'Sí, cancelar' }))) return
     try { const r = await api('/diagnostico/cancelar/' + x.pid, { method: 'POST' }); setMsg(r.cancelada ? 'Consulta cancelada' : 'No se pudo cancelar'); cargar() } catch (e: any) { setMsg('Error: ' + e.message) }
