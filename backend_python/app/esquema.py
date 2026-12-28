@@ -827,9 +827,47 @@ SENTENCIAS_SIRI = [
        END $$""",
 ]
 
+# «Sugerir abastecimiento»: zona de reloj de cada tienda (bitacora), solicitudes de las vendedoras y su perfil
+SENTENCIAS_SUGERIR = [
+    "ALTER TABLE ddmrp.abast_bitacora ADD COLUMN IF NOT EXISTS zona_reloj TEXT",
+    """CREATE TABLE IF NOT EXISTS ddmrp.solicitud_abast (
+         id BIGSERIAL PRIMARY KEY, empresa TEXT NOT NULL, bodega_id TEXT NOT NULL, zona TEXT, solicitante TEXT NOT NULL, solicitante_nombre TEXT, nota TEXT,
+         creada TIMESTAMPTZ NOT NULL DEFAULT now())""",
+    """CREATE TABLE IF NOT EXISTS ddmrp.solicitud_abast_linea (
+         id BIGSERIAL PRIMARY KEY, solicitud_id BIGINT NOT NULL REFERENCES ddmrp.solicitud_abast(id) ON DELETE CASCADE, producto_id TEXT NOT NULL,
+         cantidad_pedida NUMERIC(14,3) NOT NULL CHECK (cantidad_pedida > 0), sugerido NUMERIC(14,3), inventario NUMERIC(14,3), en_transito NUMERIC(14,3),
+         dias_inventario NUMERIC(10,1), zona_buffer TEXT,
+         estado TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobada', 'despachada', 'rechazada', 'anulada')),
+         cantidad_aprobada NUMERIC(14,3), resuelto_por TEXT, resuelto_nombre TEXT, resuelto_en TIMESTAMPTZ, nota_resolucion TEXT,
+         aplicada_ejecucion BIGINT, despachada_en TIMESTAMPTZ)""",
+    "CREATE INDEX IF NOT EXISTS ix_sol_abast_linea_estado ON ddmrp.solicitud_abast_linea (estado, id DESC)",
+    "CREATE INDEX IF NOT EXISTS ix_sol_abast_linea_sol ON ddmrp.solicitud_abast_linea (solicitud_id)",
+    "CREATE INDEX IF NOT EXISTS ix_sol_abast_solicitante ON ddmrp.solicitud_abast (solicitante, id DESC)",
+    """INSERT INTO ddmrp.perfil (perfil_id, nombre, descripcion, nivel, permisos, sistema) VALUES
+         ('vendedora', 'Vendedora', 'Solo sugiere abastecimiento para las tiendas de sus zonas de reloj (se asigna sola al entrar por reloj)', 'lectura', '{sugerir_abastecimiento}', true)
+       ON CONFLICT (perfil_id) DO NOTHING""",
+]
+
+
+def sembrar_zona_reloj() -> None:
+    """UNA vez: llena zona_reloj de la bitacora con la del Excel de reloj (zonas_seed). Solo tiendas que ya estan y no tienen zona; no pisa ediciones posteriores."""
+    from .zonas_seed import ZONAS
+    try:
+        with pg.begin() as c:
+            if c.execute(text("SELECT 1 FROM ddmrp.ajuste_texto WHERE clave = 'seed_zona_reloj_v1'")).first():
+                return
+            n = c.execute(text("""UPDATE ddmrp.abast_bitacora b SET zona_reloj = v.zona
+                                  FROM unnest(CAST(:e AS text[]), CAST(:b AS text[]), CAST(:z AS text[])) AS v(empresa, bodega_id, zona)
+                                  WHERE b.empresa = v.empresa AND b.bodega_id = v.bodega_id AND (b.zona_reloj IS NULL OR btrim(b.zona_reloj) = '')"""),
+                          {"e": [z[0] for z in ZONAS], "b": [z[1] for z in ZONAS], "z": [z[2] for z in ZONAS]}).rowcount
+            c.execute(text("INSERT INTO ddmrp.ajuste_texto (clave, valor) VALUES ('seed_zona_reloj_v1', :v) ON CONFLICT DO NOTHING"), {"v": f"{n} tiendas"})
+            log.warning("Zona de reloj sembrada en la bitacora: %s tiendas", n)
+    except Exception:
+        log.exception("No se pudo sembrar la zona de reloj en la bitacora")
+
 
 def esquema_cedi() -> None:
-    for s in SENTENCIAS_CEDI + SENTENCIAS_BITACORA + SENTENCIAS_COMPRAS + SENTENCIAS_APERTURA + SENTENCIAS_REPORTES + SENTENCIAS_SIRI:
+    for s in SENTENCIAS_CEDI + SENTENCIAS_BITACORA + SENTENCIAS_COMPRAS + SENTENCIAS_APERTURA + SENTENCIAS_REPORTES + SENTENCIAS_SIRI + SENTENCIAS_SUGERIR:
         try:
             with pg.begin() as c:
                 c.execute(text(s))
@@ -864,6 +902,7 @@ def asegurar_esquema():
     motor_por_empresa()
     reglas_por_empresa()
     esquema_cedi()
+    sembrar_zona_reloj()
     if nueva:
         cedi_y_co_iniciales()
 

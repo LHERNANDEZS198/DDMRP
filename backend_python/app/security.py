@@ -109,6 +109,8 @@ PERMISOS = [
     ("editar_reglas_compras", "Ver y editar las reglas de compras (Configuración de compras)", "Compras"),
     ("solicitar_cambios", "Enviar solicitudes para agregar o quitar NxP y/o compras (laboratorio, item o tienda-item) desde los informes", "Solicitudes"),
     ("aprobar_cambios", "Aprobar o rechazar las solicitudes de NxP (al aprobar se aplican solas)", "Solicitudes"),
+    ("sugerir_abastecimiento", "Sugerir abastecimiento: pedir items para las tiendas de sus zonas de reloj (vendedoras; acceso restringido solo a esa pantalla)", "Solicitudes"),
+    ("aprobar_abastecimiento", "Aprobar o rechazar las solicitudes de Abastecimiento (al aprobar entran a la matriz de despacho, una sola vez)", "Solicitudes"),
     ("aprobar_compras", "Aprobar o rechazar las solicitudes de compras (grupo de compradores; no ve las de NxP)", "Solicitudes"),
     ("ver_maestros", "Ver y descargar los maestros", "Configurar"),
     ("cargar_maestros", "Cargar / editar / eliminar en los maestros", "Configurar"),

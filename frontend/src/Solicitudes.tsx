@@ -11,22 +11,27 @@ import { NOMBRE_EMPRESA } from './Empresa'
 export function CampanaSolicitudes() {
   const { puede } = useYo(); const ir = useNavigate()
   const activo = puede('solicitar_cambios', 'aprobar_cambios', 'aprobar_compras')
+  const apruebaAbast = puede('aprobar_abastecimiento')
+  const [abast, setAbast] = useState(0)       // solicitudes de abastecimiento por aprobar
   const [c, setC] = useState<{ pendientes: number; resueltas_sin_ver: number; total: number } | null>(null)
   useEffect(() => {
-    if (!activo) return
+    if (!activo && !apruebaAbast) return
     let vivo = true
-    const cargar = () => api('/solicitudes/contadores').then((r: any) => { if (vivo) setC(r) }).catch(() => { /* sin red: se reintenta */ })
+    const cargar = () => {
+      if (activo) api('/solicitudes/contadores').then((r: any) => { if (vivo) setC(r) }).catch(() => { /* sin red: se reintenta */ })
+      if (apruebaAbast) api('/sugerir/contadores').then((r: any) => { if (vivo) setAbast(r.pendientes) }).catch(() => { /* sin red: se reintenta */ })
+    }
     const sondeo = () => { if (!oculta() && !inactivo()) cargar() }      // pestaña oculta o pantalla desatendida: no se consulta
     cargar(); const t = setInterval(sondeo, 60000); window.addEventListener('solicitudes-cambio', cargar)
     const cancelar = alVolver(cargar)
     return () => { vivo = false; clearInterval(t); window.removeEventListener('solicitudes-cambio', cargar); cancelar() }
-  }, [activo])
-  if (!activo) return null
-  const tip = c ? `${c.pendientes} por aprobar · ${c.resueltas_sin_ver} respuestas nuevas a tus solicitudes` : 'Solicitudes'
+  }, [activo, apruebaAbast])
+  if (!activo && !apruebaAbast) return null
+  const tip = (c ? `${c.pendientes} por aprobar · ${c.resueltas_sin_ver} respuestas nuevas a tus solicitudes` : 'Solicitudes') + (apruebaAbast ? ` · ${abast} de abastecimiento por aprobar` : '')
   return (
     <Tooltip disableInteractive title={tip}>
-      <IconButton size="small" sx={{ color: '#fff', mr: .5 }} onClick={() => ir('/solicitudes')}>
-        <Badge color="error" badgeContent={c?.total ?? 0} max={99}><NotificationsIcon /></Badge>
+      <IconButton size="small" sx={{ color: '#fff', mr: .5 }} onClick={() => ir(!activo || (abast > 0 && !(c?.total)) ? '/aprobar-abastecimiento' : '/solicitudes')}>
+        <Badge color="error" badgeContent={(c?.total ?? 0) + abast} max={99}><NotificationsIcon /></Badge>
       </IconButton>
     </Tooltip>)
 }

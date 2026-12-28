@@ -26,6 +26,7 @@ from ..config import settings
 from ..db import pg
 from ..plano_siesa import MESES, armar_plano_rit, co_derivado, referencia_envio
 from ..reglas_empresa import param
+from ..sugerir import sincronizar_despacho as sincronizar_solicitudes
 from ..rec_despacho import rec_primero
 from ..security import exigir, requiere
 from .despacho import ACTIVO, CON_CEDI, SIN_ENVIO, consumir_vectorizacion, tiendas_bajo_minimo
@@ -281,6 +282,7 @@ def enviar(req: EnviarReq, user=Depends(requiere("descargar_planos"))):
         c.execute(text("""UPDATE ddmrp.sugerencias_envio SET estado = 'ENVIADA'::ddmrp.estado_sugerencia
                           WHERE ejecucion_id = :e AND estado = 'APROBADA' AND COALESCE(cantidad_aprobada, cantidad_sugerida) >= 0.5 AND bodega_id = ANY(:b) AND empresa = :emp"""),
                   {"e": eid, "b": tiendas, "emp": req.empresa})
+        sincronizar_solicitudes(c, req.empresa, eid)      # lo que vino de «Sugerir abastecimiento» queda despachado (sale una sola vez)
     # fuera de la transaccion: la llamada al BPM no puede dejar bloqueadas las filas
     for e in envios:
         e.update(_entregar_bpm(e["id"], usuario))

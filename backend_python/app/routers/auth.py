@@ -24,6 +24,11 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends()):
         log.warning("Login fallido de %r desde %s", form.username[:64], ip)
         raise HTTPException(401, "Credenciales invalidas")
     limite.acierto_login(form.username, ip)
+    try:      # vendedora con zonas en reloj y sin usuario en esta app: queda registrada con el perfil Vendedora (solo ve «Sugerir abastecimiento»)
+        from .. import sugerir
+        sugerir.aprovisionar(u["id"], u["nombre"])
+    except Exception:       # noqa: BLE001  el alta automatica nunca debe impedir entrar
+        log.exception("No se pudo registrar automaticamente a %s", u["id"])
     olvidar(u["id"])       # al entrar se pregunta de nuevo (no se confia en lo recordado)
     if not activo_en_app(u["id"]):
         raise HTTPException(403, "Tu usuario esta inactivo o no tiene acceso a esta aplicacion: pide que te habiliten en Usuarios")

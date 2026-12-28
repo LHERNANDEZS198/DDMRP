@@ -11,6 +11,7 @@ from ..activos import solo_activos
 from ..rec_despacho import liberar, rec_primero, registrar
 from ..security import usuario_actual, filtro_sql_permisos, exigir, requiere, empresas_permitidas
 from ..reglas_empresa import param
+from ..sugerir import sincronizar_despacho as sincronizar_solicitudes
 
 router = APIRouter(prefix="/despacho", tags=["despacho"])
 ULTIMA = "ANY (SELECT max(id) FROM ddmrp.ejecucion_motor WHERE estado='ok' GROUP BY empresa)"   # la ultima corrida buena de CADA empresa (sus filas solo existen bajo su propia corrida)
@@ -293,6 +294,8 @@ def reabrir(items: list[Clave], user=Depends(requiere("aprobar_despacho"))):
             if k:
                 liberar(c, it.ejecucion_id, it.bodega_id, it.producto_id, it.empresa)      # el REC que esa fila habia apartado vuelve a estar disponible
                 cancelados.update(x[0] for x in envios if x[2] in ("error", "rechazada"))
+        for e_id, emp_x in c.execute(text("SELECT DISTINCT id, empresa FROM ddmrp.ejecucion_motor WHERE id = ANY(:i)"), {"i": sorted({x.ejecucion_id for x in items})}).all():
+            sincronizar_solicitudes(c, emp_x, e_id)      # una fila reabierta devuelve a «aprobada» la solicitud que ya habia salido
         for i in cancelados:
             c.execute(text("UPDATE ddmrp.despacho_envio SET estado='cancelado', mensaje = COALESCE(mensaje, '') || ' · Cancelado: las filas se devolvieron a aprobadas', estado_bpm_fecha = now() WHERE id = :i"), {"i": i})
     bitacora.evento("aprobacion", bitacora.usuario_de(user), f"Devolvió de enviadas a aprobadas {n} filas", {"devueltas": n, "bloqueadas": len(bloqueadas), "envios_cancelados": sorted(cancelados)})
@@ -361,6 +364,8 @@ def marcar_enviadas(req: MarcarReq, user=Depends(requiere("aprobar_despacho", "d
             registrar(c, req.empresa, eid, nuevas, usados)
         n = c.execute(text("""UPDATE ddmrp.sugerencias_envio SET estado = 'ENVIADA'::ddmrp.estado_sugerencia
                               WHERE ejecucion_id = :e AND estado = 'APROBADA' AND bodega_id = ANY(:b) AND empresa = :emp"""), {"e": eid, "b": ok, "emp": req.empresa}).rowcount if ok else 0
+        if n:
+            sincronizar_solicitudes(c, req.empresa, eid)      # lo que vino de «Sugerir abastecimiento» queda despachado (sale una sola vez)
     bitacora.evento("aprobacion", bitacora.usuario_de(user), f"Marcó como enviadas {n} filas de {len(ok)} tiendas" + (f"; {len(bajo)} tiendas bajo el mínimo no se enviaron" if bajo else ""),
                     {"enviadas": n, "tiendas": len(ok), "bajo_minimo": len(bajo), "ejecucion_id": eid})
     return {"ok": True, "enviadas": n, "tiendas": len(ok), "minimo": minimo,
@@ -419,6 +424,7 @@ def exportar_plano(req: PlanoReq, user=Depends(requiere("descargar_planos"))):
                                 AND COALESCE(cantidad_aprobada, cantidad_sugerida) >= 0.5 AND bodega_id = ANY(:b)
                                 AND empresa = :emp"""),
                       {"e": eid, "b": sorted({r[0] for r in rows}), "emp": req.empresa})
+            sincronizar_solicitudes(c, req.empresa, eid)      # lo que vino de «Sugerir abastecimiento» queda despachado (sale una sola vez)
     bitacora.evento("plano", bitacora.usuario_de(user),
                     f"Plano del {fecha:%Y-%m-%d}: {len(lineas)} líneas, {len({r[0] for r in rows})} tiendas" + (", marcadas como enviadas" if req.marcar_enviadas else "") + (f", {len(rec_usados)} items REC primero" if rec_usados else ""),
                     {"ejecucion_id": eid, "lineas": len(lineas), "tiendas": len({r[0] for r in rows}), "consec_inicial": req.consec_inicial,

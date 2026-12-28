@@ -19,6 +19,8 @@ import ShoppingCart from '@mui/icons-material/ShoppingCart'
 import ShoppingBasket from '@mui/icons-material/ShoppingBasket'
 import SettingsIcon from '@mui/icons-material/Settings'
 import Storefront from '@mui/icons-material/Storefront'
+import AddShoppingCart from '@mui/icons-material/AddShoppingCart'
+import TaskAlt from '@mui/icons-material/TaskAlt'
 import { useYo } from './Yo'
 import { NOMBRE_EMPRESA, useEmpresa } from './Empresa'
 import { BannerSalud } from './Salud'
@@ -46,7 +48,9 @@ export const VISTAS = [
 ] as { grupo: string; to: string; label: string; ayuda: string; req: string[]; compras?: boolean; cedi?: boolean }[]
 export const NAV = [
   { to: '/control', label: 'Informes', icon: <Insights />, vistas: true, req: ['ver_control', 'ver_alertas', 'ver_control_compras', 'ver_reportes_abastecimiento'] },
+  { to: '/sugerir-abastecimiento', label: 'Sugerir abastecimiento', icon: <AddShoppingCart />, req: ['sugerir_abastecimiento'] },
   { to: '/despacho', label: 'Matriz de despacho', icon: <LocalShipping />, req: ['ver_despacho'] },
+  { to: '/aprobar-abastecimiento', label: 'Aprobar abastecimiento', icon: <TaskAlt />, req: ['aprobar_abastecimiento'] },
   { to: '/auditoria', label: 'Auditoría', icon: <FactCheck />, req: ['ver_auditoria'] },
   { to: '/compras/necesidades', label: 'Necesidades de compra', icon: <ShoppingBasket />, req: ['ver_compras', 'gestionar_compras'] },
   { to: '/config', label: 'Maestros', icon: <Storage />, req: ['ver_maestros', 'cargar_maestros', 'sincronizar_siesa'] },

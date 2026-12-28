@@ -93,6 +93,11 @@ class Settings(BaseSettings):
                               "WHERE CODIGO LIKE :q OR NOMBRE LIKE :q ORDER BY NOMBRE LIMIT 20")
     # Consulta opcional que dice si el usuario SIGUE activo en reloj (devuelve una fila si si). Vacia = solo se verifica que su CODIGO siga existiendo en USUARIOS.
     auth_activo_query: str = "SELECT 1 FROM USUARIOS WHERE CODIGO = :usuario AND COALESCE(activo, 1) = 1"
+    # Zonas del usuario en reloj (modulo «Sugerir abastecimiento»): una columna con la zona de cada fila. La cedula puede estar guardada con comas.
+    auth_zonas_query: str = "SELECT zona FROM Usuarios_Zonas WHERE REPLACE(CAST(cedula AS CHAR), ',', '') = :usuario"
+    # Empresa del empleado en reloj: una fila con UNA columna (codigo de empresa de Siesa: 20 Funat, 21 Stores; otra, como 40 GLA, = ninguna de las dos). Vacia = ambas empresas.
+    auth_empresa_query: str = ("SELECT p.empresa FROM USUARIOS u JOIN paganomina_empresas p ON p.codigo = u.EMP AND p.macroempresa = u.macroempresa "
+                               "WHERE u.CODIGO = :usuario LIMIT 1")
     auth_revalidar_minutos: int = 2    # cada cuantos minutos se vuelve a preguntar a reloj por un usuario con sesion abierta (0 = nunca)
     admin_bootstrap: str = ""  # CODIGOs (coma) que entran como admin de la app en el primer arranque
 

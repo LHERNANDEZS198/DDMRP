@@ -207,6 +207,12 @@ def _ejecutar_motor(fecha: date | None = None, empresa: str = "05") -> dict:
                 reparto["enviadas_heredadas"] = heredar_enviadas(c, eid)
         except Exception:
             log.exception("No se pudieron heredar las filas ENVIADAS de la corrida anterior")
+        try:      # lo aprobado en «Sugerir abastecimiento» y aun no despachado vuelve a entrar a la matriz de la corrida nueva
+            from .sugerir import aplicar as _aplicar_solicitudes
+            with pg.begin() as c:
+                reparto["solicitudes_abastecimiento"] = _aplicar_solicitudes(c, empresa, eid)
+        except Exception:
+            log.exception("No se pudieron aplicar las solicitudes de abastecimiento aprobadas")
         progreso.avance("Guardando la foto diaria para las vistas de cambios y tendencia…")
         try:
             guardar_historia(eid)

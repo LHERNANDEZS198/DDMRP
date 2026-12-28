@@ -25,13 +25,13 @@ ANCHO = {"producto_id": 6, "empresa": 2, "sucursal": 3, "plan_id": 3, "criterio_
 MAESTROS = {
     "bitacora": dict(
         label="Bitacora: tiendas que se abastecen (nombre, lead time, frecuencia, CEDI y centro de operacion)", tabla="ddmrp.abast_bitacora",
-        llave=["empresa", "bodega_id"], editable={"descripcion": "txt", "frecuencia": "num", "leadtime": "num", "cedi": "txt", "id_co": "txt", "activa": "int", "sin_minimo": "int"},
+        llave=["empresa", "bodega_id"], editable={"descripcion": "txt", "frecuencia": "num", "leadtime": "num", "cedi": "txt", "id_co": "txt", "activa": "int", "sin_minimo": "int", "zona_reloj": "txt"},
         bodega="bodega_id", producto=None, valida_cedi=True,
         booleanas=("activa", "sin_minimo"),       # 1 / 0 / si / no: 0 = tienda apagada (no entra al motor, ni a la demanda del CEDI, ni se le traen ventas); vacio = activa
         nombre_en_tabla=True,        # el nombre de la tienda vive en la bitacora (fuente de verdad); un archivo con bodega_nombre / tienda / nombre lo guarda aqui
-        conservar=("descripcion", "activa", "sin_minimo"), # una celda de nombre vacia en la carga NO borra el nombre que ya tiene
+        conservar=("descripcion", "activa", "sin_minimo", "zona_reloj"), # una celda de nombre vacia en la carga NO borra el nombre que ya tiene
         # plantilla que se descarga: IGUAL para Funat y Stores (mismos nombres y orden). activa / sin_minimo no van en el archivo (se editan en pantalla; si se agregan como columnas la carga las entiende)
-        plantilla=("bodega_id", "bodega_nombre", "empresa", "frecuencia", "leadtime", "cedi", "id_co")),
+        plantilla=("bodega_id", "bodega_nombre", "empresa", "frecuencia", "leadtime", "cedi", "id_co", "zona_reloj")),
     "clase-tienda": dict(
         label="Clase de tienda (A/B/C): la calcula el motor por venta; aqui puedes fijarla a mano (A, B o C) y manda sobre la calculada", tabla="ddmrp.tienda_clase",
         llave=["empresa", "bodega_id"], editable={"clase_manual": "txt"}, bodega="bodega_id", producto=None, global_=True, empresa_obligatoria=True),
@@ -757,6 +757,9 @@ def _preparar(d: dict, filas: list[dict], omitir: bool = False, malas_out: list 
                 fila_base[c] = _valor_num(f.get(c), t) if t in ("num", "int") else (str(f[c]).strip() if f.get(c) not in (None, "") else None)
                 if c in ("cedi", "cond_pago") and fila_base[c]:   # codigos de Siesa: siempre en mayusculas
                     fila_base[c] = fila_base[c].upper()
+                if c == "zona_reloj" and fila_base[c]:            # zona de reloj: Excel entrega 2 / 2.0 donde reloj dice 02
+                    z = fila_base[c].strip().upper()
+                    fila_base[c] = (str(int(float(z))).zfill(2) if re.fullmatch(r"\d+(\.0+)?", z) else z)
                 if c in d.get("emails", ()) and fila_base[c]:
                     fila_base[c] = _emails(fila_base[c])
                 if c in d.get("valores", {}):
