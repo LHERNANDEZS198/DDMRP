@@ -102,14 +102,14 @@ def _necesidades(user, empresa, proveedores, categorias, labs, zonas, q, limite:
     if _csv(labs):
         x_hist = " AND EXISTS (SELECT 1 FROM ddmrp.maestro_item mx WHERE mx.empresa = a.empresa AND mx.producto_id = a.producto_id AND COALESCE(mx.categoria, '') = ANY(:f_lab))"
         x_tien = " AND EXISTS (SELECT 1 FROM ddmrp.maestro_item mx WHERE mx.empresa = e.empresa AND mx.producto_id = e.producto_id AND COALESCE(mx.categoria, '') = ANY(:f_lab))"
-    base = f"""WITH hist AS (
+    base = f"""WITH hist AS MATERIALIZED (
       SELECT empresa, producto_id, count(*) FILTER (WHERE q > 0)::int AS meses,
              sum(q) FILTER (WHERE mes >= :mes4) AS total4, sum(qt) FILTER (WHERE mes >= :mes4) AS tiendas4 FROM (   -- total4/tiendas4: venta de los meses que entran al ADU, partida en tiendas y venta directa del CEDI (su bodega y las que venden por factura: domicilios, web, Melonn…), en el mismo recorrido
         SELECT o.empresa, a.producto_id, a.mes, sum(a.cantidad) AS q, sum(a.cantidad) FILTER (WHERE o.origen <> o.cedi AND bf.bodega_id IS NULL) AS qt
         FROM ddmrp.ventas_mensual a JOIN ddmrp.v_origen_cedi o ON o.empresa = a.empresa AND o.origen = a.bodega_id
         LEFT JOIN ddmrp.bodega_factura bf ON bf.empresa = o.empresa AND bf.bodega_id = o.origen
         WHERE a.mes >= :mes12 AND EXISTS (SELECT 1 FROM ddmrp.item_compra icx WHERE icx.empresa = a.empresa AND icx.producto_id = a.producto_id){x_hist} GROUP BY 1, 2, 3) x GROUP BY 1, 2),
-    tiendas AS (   -- inventario de todas las tiendas de la empresa (sin el CEDI) en la ultima corrida
+    tiendas AS MATERIALIZED (   -- inventario de todas las tiendas de la empresa (sin el CEDI) en la ultima corrida
       SELECT e.empresa, e.producto_id, sum(e.inventario) AS inv FROM ddmrp.sugerencias_envio e
       WHERE e.ejecucion_id = {ULTIMA} AND NOT EXISTS (SELECT 1 FROM ddmrp.maestro_cedi mc WHERE mc.empresa = e.empresa AND mc.bodega_id = e.bodega_id)
         AND EXISTS (SELECT 1 FROM ddmrp.item_compra icx WHERE icx.empresa = e.empresa AND icx.producto_id = e.producto_id){x_tien}
