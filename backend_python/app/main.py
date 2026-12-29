@@ -10,7 +10,7 @@ from .bitacora import cerrar_huerfanas
 from .progreso import Ocupado
 from .orchestrator import revisar_pipeline
 from .etl.reportes_compras import revisar_reportes
-from .routers import proveedor, proveedores_admin, auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento, sugerir
+from .routers import proveedor, proveedores_admin, auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento, sugerir, explicar
 from . import consultas, proveedores as prov_core
 
 logging.basicConfig(level=logging.INFO)
@@ -93,7 +93,7 @@ async def _renovar_sesion(request: Request, call_next):
 app.middleware("http")(prov_core.acotar_proveedor)       # el ultimo que se agrega es el mas externo: corre antes que todo lo demas
 
 
-for r in (proveedor, proveedores_admin, auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento, sugerir):
+for r in (proveedor, proveedores_admin, auth, alertas, maestros, despacho, admin, reglas, control, usuarios, log, auditoria, lanzamientos, clasificacion, salud, vistas, diagnostico, compras, tablero, cumplimiento, oc, bpm_oc, apertura, reportes_compras, solicitudes, tienda, despacho_siesa, bpm_despacho, siri, reportes_abastecimiento, sugerir, explicar):
     app.include_router(r.router, prefix="/api")
 
 

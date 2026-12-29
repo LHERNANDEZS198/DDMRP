@@ -9,6 +9,7 @@ import LogoutIcon from '@mui/icons-material/Logout'
 import Calculate from '@mui/icons-material/Calculate'
 import LocalShipping from '@mui/icons-material/LocalShipping'
 import FactCheck from '@mui/icons-material/FactCheck'
+import HelpOutline from '@mui/icons-material/HelpOutline'
 import Rule from '@mui/icons-material/Rule'
 import Insights from '@mui/icons-material/Insights'
 import Storage from '@mui/icons-material/Storage'
@@ -53,6 +54,7 @@ export const NAV = [
   { to: '/despacho', label: 'Matriz de despacho', icon: <LocalShipping />, req: ['ver_despacho'] },
   { to: '/aprobar-abastecimiento', label: 'Aprobar abastecimiento', icon: <TaskAlt />, req: ['aprobar_abastecimiento'] },
   { to: '/auditoria', label: 'Auditoría', icon: <FactCheck />, req: ['ver_auditoria'] },
+  { to: '/por-que', label: '¿Por qué se envía?', icon: <HelpOutline />, req: ['ver_despacho', 'ver_auditoria'] },
   { to: '/compras/necesidades', label: 'Necesidades de compra', icon: <ShoppingBasket />, req: ['ver_compras', 'gestionar_compras'] },
   { to: '/config', label: 'Maestros', icon: <Storage />, req: ['ver_maestros', 'cargar_maestros', 'sincronizar_siesa'] },
   { to: '/compras/maestros', label: 'Maestros compras', icon: <ShoppingCart />, req: ['ver_compras', 'cargar_maestros_compras'] },
@@ -85,8 +87,8 @@ export default function Shell() {
   const CONFIG = ['/motor', '/reglas', '/compras/reglas', '/usuarios', '/proveedores', '/log', '/diagnostico']
   const CONFIG_OK = NAV_OK.filter(n => CONFIG.includes(n.to))
   const [anclaC, setAnclaC] = useState<HTMLElement | null>(null)
-  // menú «Abastecimiento»: sugerir, aprobar, matriz de despacho y auditoría en un solo desplegable (si solo ve una, queda el botón directo)
-  const ABAST = ['/sugerir-abastecimiento', '/aprobar-abastecimiento', '/despacho', '/auditoria']
+  // menú «Abastecimiento»: sugerir, aprobar, matriz de despacho, auditoría y «¿Por qué se envía?» en un solo desplegable (si solo ve una, queda el botón directo)
+  const ABAST = ['/sugerir-abastecimiento', '/aprobar-abastecimiento', '/despacho', '/auditoria', '/por-que']
   const ABAST_OK = ABAST.map(t => NAV_OK.find(n => n.to === t)).filter(Boolean) as typeof NAV
   const agrupaAbast = ABAST_OK.length > 1
   const [anclaA, setAnclaA] = useState<HTMLElement | null>(null)

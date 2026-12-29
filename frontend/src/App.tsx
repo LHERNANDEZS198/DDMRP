@@ -20,6 +20,7 @@ import Log from './pages/Log'
 import Solicitudes from './pages/Solicitudes'
 import SugerirAbastecimiento from './pages/SugerirAbastecimiento'
 import AprobarAbastecimiento from './pages/AprobarAbastecimiento'
+import PorQue from './pages/PorQue'
 import Diagnostico from './pages/Diagnostico'
 import Lanzamientos from './pages/Lanzamientos'
 import Clasificacion from './pages/Clasificacion'
@@ -70,6 +71,7 @@ export const PANTALLAS = [
   { to: '/solicitudes', req: ['solicitar_cambios', 'aprobar_cambios', 'aprobar_compras'] },
   { to: '/sugerir-abastecimiento', req: ['sugerir_abastecimiento'] },
   { to: '/aprobar-abastecimiento', req: ['aprobar_abastecimiento'] },
+  { to: '/por-que', req: ['ver_despacho', 'ver_auditoria'] },
   { to: '/log', req: ['ver_log'] },
   { to: '/diagnostico', req: ['ver_diagnostico'] },
 ]
@@ -137,6 +139,7 @@ export default function App() {
           <Route path="/solicitudes" element={<Req to="/solicitudes"><Solicitudes /></Req>} />
           <Route path="/sugerir-abastecimiento" element={<Req to="/sugerir-abastecimiento"><SugerirAbastecimiento /></Req>} />
           <Route path="/aprobar-abastecimiento" element={<Req to="/aprobar-abastecimiento"><AprobarAbastecimiento /></Req>} />
+          <Route path="/por-que" element={<Req to="/por-que"><PorQue /></Req>} />
           <Route path="/log" element={<Req to="/log"><Log /></Req>} />
           <Route path="/diagnostico" element={<Req to="/diagnostico"><Diagnostico /></Req>} />
           <Route path="*" element={<Inicio />} />
