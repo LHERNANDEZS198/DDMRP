@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography, LinearProgress } from '@mui/material'
 import Refresh from '@mui/icons-material/Refresh'
-import { api } from '../api'
+import Download from '@mui/icons-material/Download'
+import { api, bajar } from '../api'
 import { useEmpresa, NOMBRE_EMPRESA } from '../Empresa'
 import { useConsulta, useControlFiltros, useDebouncedValue, useDocumentTitle } from '../hooks'
 import { Kpi } from '../reportes/comun'
@@ -76,8 +77,14 @@ export default function ReportesAbastecimiento() {
 
   const [det, setDet] = useState<any>(null)
   const [cargandoDet, setCargandoDet] = useState(false)
+  const [bajandoXls, setBajandoXls] = useState(false); const [errXls, setErrXls] = useState('')
   const ver = async (id: number) => {
+    setErrXls('')
     try { setDet(await api(`/reportes-abastecimiento/despachos/${id}`)) } catch (x: any) { setMsg('Error: ' + x.message) }
+  }
+  const excelDetalle = async (x: any) => {
+    setBajandoXls(true); setErrXls('')
+    try { await bajar(`/reportes-abastecimiento/despachos/${x.id}/excel`, `${String(x.referencia).replace(/[^\w-]/g, '_')}_items.xlsx`) } catch (e: any) { setErrXls(e.message) } finally { setBajandoXls(false) }
   }
   const consultarUno = async (id: number) => {
     setCargandoDet(true)
@@ -184,7 +191,7 @@ export default function ReportesAbastecimiento() {
                 <TableCell sx={{ minWidth: 300 }}>
                   {e.cuenta && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                     <Box sx={{ flex: 1, minWidth: 130, display: 'grid', gap: 0.5 }}>
-                      {[{ n: e.despachadas, t: 'despachadas', c: 'info' as const, l: 'Desp.' }, { n: e.entregadas, t: 'entregadas', c: 'success' as const, l: 'Entr.' }].map(b => (
+                      {[{ n: e.empacadas, t: 'empacadas (ya tienen traslado)', c: 'warning' as const, l: 'Emp.' }, { n: e.despachadas, t: 'despachadas', c: 'info' as const, l: 'Desp.' }, { n: e.entregadas, t: 'entregadas', c: 'success' as const, l: 'Entr.' }].map(b => (
                         <Tooltip key={b.l} title={`${b.n} de ${e.tiendas} tiendas ${b.t}`}>
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                             <Typography variant="caption" color="text.secondary" sx={{ width: 34 }}>{b.l}</Typography>
@@ -215,9 +222,11 @@ export default function ReportesAbastecimiento() {
           {det?.mensaje && det.estado !== 'creada' && <Alert severity={det.estado === 'error' ? 'error' : 'info'} sx={{ mb: 1 }}>{det.mensaje}</Alert>}
           {det && <Progreso s={det.seguimiento} cargando={cargandoDet} onActualizar={() => consultarUno(det.id)} />}
           {det && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{(det.tiendas ?? []).map((t: any) => `${t.bodega_id}: ${n0(t.unidades)} u`).join(' · ')}</Typography>}
-          {det && <Table size="small"><TableHead><TableRow><TableCell>Tienda</TableCell><TableCell>Ítem</TableCell><TableCell>Descripción</TableCell><TableCell>Laboratorio</TableCell><TableCell align="right">Cantidad</TableCell></TableRow></TableHead>
-            <TableBody>{(det.lineas ?? []).map((l: any, i: number) => (
-              <TableRow key={i}><TableCell>{l.bodega_id}</TableCell><TableCell>{l.producto_id}</TableCell><TableCell>{l.descripcion}</TableCell><TableCell>{l.laboratorio ?? ''}</TableCell><TableCell align="right">{n0(l.cantidad)}</TableCell></TableRow>))}</TableBody></Table>}
+          {det && <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', mt: 1 }}>
+            <Typography variant="body2" color="text.secondary">{n0(det.n_lineas)} líneas · {n0(det.unidades)} unidades en {(det.tiendas ?? []).length} tiendas</Typography>
+            <Button variant="outlined" size="small" startIcon={bajandoXls ? <CircularProgress size={16} /> : <Download />} disabled={bajandoXls} onClick={() => excelDetalle(det)}>Descargar items en Excel</Button>
+          </Box>}
+          {errXls && <Alert severity="error" sx={{ mt: 1 }} onClose={() => setErrXls('')}>{errXls}</Alert>}
         </DialogContent>
         <DialogActions><Button onClick={() => setDet(null)}>Cerrar</Button></DialogActions>
       </Dialog>

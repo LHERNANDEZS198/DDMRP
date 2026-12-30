@@ -1,7 +1,8 @@
 """Reportes de abastecimiento (para quien abastece las tiendas). Permiso `ver_reportes_abastecimiento`: el mismo que abrira los reportes que se agreguen despues.
 
   GET  /reportes-abastecimiento/despachos              -> los despachos enviados a Siesa de un rango de fechas (una semana del mes, el mes entero...): indicadores, tarjetas por etapa y lista
-  GET  /reportes-abastecimiento/despachos/{id}         -> el detalle de un despacho (sus lineas y el progreso de cada tienda hasta la entrega)
+  GET  /reportes-abastecimiento/despachos/{id}         -> el detalle de un despacho (sus tiendas y el progreso de cada una hasta la entrega; las lineas no se listan, se bajan en Excel)
+  GET  /reportes-abastecimiento/despachos/{id}/excel   -> las lineas del despacho (tienda, item, cantidad) en Excel, con los permisos del usuario
   POST /reportes-abastecimiento/despachos/{id}/seguimiento -> consulta de nuevo Siesa y Logistica para ese despacho (solo lectura)
   POST /reportes-abastecimiento/despachos/actualizar   -> lo mismo para los despachos del rango que aun no estan entregados (tope de MAX_ACTUALIZAR por vez)
 
@@ -10,11 +11,11 @@ seguimiento es por RIT: una tienda esta en la etapa de su traslado mas atrasado.
 y cuentan unicamente esas unidades. La fecha del despacho es la del documento (fecha_plano), no el dia de abastecimiento. Los permisos por tienda y laboratorio se respetan."""
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import date, datetime, timedelta
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import text
-from .. import seguimiento_despacho
+from .. import excel, seguimiento_despacho
 from ..db import pg
 from ..security import empresas_permitidas, filtro_sql_permisos, requiere
 from .control import _cond_crit, _csv
@@ -58,7 +59,7 @@ def _etapa(estado: str, etapa_s) -> int:
 
 
 def _filas(user: dict, empresa: str, d0: date, d1: date, bodegas=None, labs=None, q=None, crit=None) -> list[dict]:
-    """Una fila por (despacho, tienda) con sus unidades y la etapa de su RIT, ya con permisos y filtros."""
+    """Una fila por (despacho, tienda) con sus unidades, y la etapa de su RIT, ya con permisos y filtros."""
     w, p = filtro_sql_permisos(user, "l.bodega_id", "mi.categoria")
     cond = [w, "e.empresa = :emp", f"{FECHA} BETWEEN :d0 AND :d1"]
     p.update(emp=empresa, d0=d0, d1=d1)
@@ -123,8 +124,9 @@ def despachos(empresa: str, desde: str, hasta: str, bodegas: str | None = None, 
         if not e:
             e = por_envio[r["id"]] = {"id": r["id"], "referencia": r["referencia"], "estado": r["estado"], "siesa_consecutivo": r["siesa_consecutivo"], "mensaje": r["mensaje"] or "",
                                       "fecha": r["fecha"].isoformat() if r["fecha"] else None, "consultado": r["seguimiento_fecha"].isoformat() if r["seguimiento_fecha"] else None,
-                                      "tiendas": 0, "despachadas": 0, "entregadas": 0, "novedades": 0, "unidades": 0.0, "valor": 0.0, "lineas": 0, "etapa": 5, "etapas": set(), "cuenta": r["estado"] not in NO_CUENTAN}
-        e["tiendas"] += 1; e["despachadas"] += r["etapa"] >= 3; e["entregadas"] += r["etapa"] == 5; e["novedades"] += bool(r["novedad"])
+                                      "tiendas": 0, "empacadas": 0, "despachadas": 0, "entregadas": 0, "novedades": 0, "unidades": 0.0, "valor": 0.0, "lineas": 0, "etapa": 5, "etapas": set(), "cuenta": r["estado"] not in NO_CUENTAN}
+        e["tiendas"] += 1; e["empacadas"] += r["etapa"] >= 1      # empacada = ya tiene traslado (CTS): de «Sin escanear» en adelante; «RIT creado» es sin empacar
+        e["despachadas"] += r["etapa"] >= 3; e["entregadas"] += r["etapa"] == 5; e["novedades"] += bool(r["novedad"])
         e["unidades"] += r["uds"]; e["valor"] += r["valor"]; e["lineas"] += r["lineas"]
         e["etapas"].add(r["etapa"]); e["etapa"] = min(e["etapa"], r["etapa"])
     lista = list(por_envio.values())
@@ -146,6 +148,7 @@ def _por_consultar(rows: list[dict]) -> int:
 
 @router.get("/despachos/{envio_id}")
 def detalle(envio_id: int, user=Depends(requiere(PERM))):
+    """Cabecera, tiendas (con sus unidades) y progreso. Las lineas (item por item) no se listan: se bajan con /excel."""
     with pg.connect() as c:
         e = c.execute(text("SELECT id, empresa, referencia, estado, mensaje, nota, siesa_consecutivo, fecha_plano, creado FROM ddmrp.despacho_envio WHERE id = :i"), {"i": envio_id}).mappings().first()
         if not e:
@@ -153,17 +156,43 @@ def detalle(envio_id: int, user=Depends(requiere(PERM))):
         _empresa_ok(user, e["empresa"])
         w, p = filtro_sql_permisos(user, "l.bodega_id", "mi.categoria")
         p.update(i=envio_id, e=e["empresa"])
-        lineas = [dict(r) for r in c.execute(text(f"""SELECT l.bodega_id, l.producto_id, COALESCE(mi.descripcion, '') AS descripcion, COALESCE(mi.categoria, '') AS laboratorio, l.cantidad::float8 AS cantidad
-                                                     FROM ddmrp.despacho_envio_linea l LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = :e AND mi.producto_id = l.producto_id
-                                                     WHERE l.envio_id = :i AND {w} ORDER BY l.bodega_id, l.producto_id"""), p).mappings()]
-    if not lineas:
+        tiendas = [dict(r) for r in c.execute(text(f"""SELECT l.bodega_id, COUNT(*)::int AS lineas, SUM(l.cantidad)::float8 AS unidades
+                                                      FROM ddmrp.despacho_envio_linea l LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = :e AND mi.producto_id = l.producto_id
+                                                      WHERE l.envio_id = :i AND {w} GROUP BY l.bodega_id ORDER BY l.bodega_id"""), p).mappings()]
+    if not tiendas:
         raise HTTPException(404, "Ese despacho no tiene filas de tiendas o laboratorios que puedas ver")
-    por_tienda: dict[str, dict] = {}
-    for l in lineas:
-        t = por_tienda.setdefault(l["bodega_id"], {"bodega_id": l["bodega_id"], "lineas": 0, "unidades": 0.0})
-        t["lineas"] += 1; t["unidades"] += l["cantidad"]
-    return {**{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in e.items()}, "tiendas": list(por_tienda.values()), "lineas": lineas,
-            "seguimiento": _solo_visibles(seguimiento_despacho.leer(envio_id), set(por_tienda))}
+    return {**{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in e.items()}, "tiendas": tiendas, "n_lineas": sum(t["lineas"] for t in tiendas),
+            "unidades": sum(t["unidades"] for t in tiendas), "seguimiento": _solo_visibles(seguimiento_despacho.leer(envio_id), {t["bodega_id"] for t in tiendas})}
+
+
+COLS_EXCEL = [{"t": "Tienda", "k": "bodega_id", "w": 10}, {"t": "Nombre de la tienda", "k": "tienda", "w": 34}, {"t": "Ítem", "k": "producto_id", "w": 12}, {"t": "Descripción", "k": "descripcion", "w": 48},
+              {"t": "Laboratorio", "k": "laboratorio", "w": 18}, {"t": "Cantidad", "k": "cantidad", "f": "int", "w": 11}]
+
+
+@router.get("/despachos/{envio_id}/excel")
+def excel_despacho(envio_id: int, user=Depends(requiere(PERM))):
+    """Los items enviados de ese despacho (solo las tiendas y laboratorios que el usuario puede ver), en Excel."""
+    with pg.connect() as c:
+        e = c.execute(text("SELECT id, empresa, referencia, siesa_consecutivo FROM ddmrp.despacho_envio WHERE id = :i"), {"i": envio_id}).mappings().first()
+        if not e:
+            raise HTTPException(404, "No existe ese despacho")
+        _empresa_ok(user, e["empresa"])
+        w, p = filtro_sql_permisos(user, "l.bodega_id", "mi.categoria")
+        p.update(i=envio_id, e=e["empresa"])
+        filas = [dict(r) for r in c.execute(text(f"""SELECT l.bodega_id, COALESCE(mb.descripcion, '') AS tienda, l.producto_id, COALESCE(mi.descripcion, '') AS descripcion,
+                                                            COALESCE(mi.categoria, '') AS laboratorio, l.cantidad::float8 AS cantidad
+                                                     FROM ddmrp.despacho_envio_linea l
+                                                     LEFT JOIN ddmrp.maestro_item mi ON mi.empresa = :e AND mi.producto_id = l.producto_id
+                                                     LEFT JOIN ddmrp.maestro_bodega mb ON mb.empresa = :e AND mb.bodega_id = l.bodega_id
+                                                     WHERE l.envio_id = :i AND {w} ORDER BY l.bodega_id, l.producto_id"""), p).mappings()]
+    if not filas:
+        raise HTTPException(404, "Ese despacho no tiene filas de tiendas o laboratorios que puedas ver")
+    wb = excel.libro()
+    excel.hoja(wb, "Items enviados", COLS_EXCEL, filas, fijar=2)
+    excel.hoja_texto(wb, "Despacho", [("Referencia", e["referencia"]), ("Consecutivo Siesa", e["siesa_consecutivo"] or ""), ("Empresa", e["empresa"]), ("Generado", datetime.now().strftime("%Y-%m-%d %H:%M")),
+                                      ("Usuario", f"{user.get('nombre', '')} ({user.get('id', '')})"), ("Filas", len(filas)), ("Unidades", round(sum(f["cantidad"] for f in filas)))])
+    nombre = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(e["referencia"]))[:60] or f"despacho_{envio_id}"
+    return Response(excel.a_bytes(wb), media_type=excel.XLSX, headers={"Content-Disposition": f'attachment; filename="{nombre}_items.xlsx"'})
 
 
 def _solo_visibles(s: dict, visibles: set[str]) -> dict:
